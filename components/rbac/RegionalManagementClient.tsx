@@ -1,5 +1,6 @@
 'use client'
 
+import { csrfFetch } from '@/lib/auth/csrf-client'
 import type { FormEvent } from 'react'
 import { useMemo, useState } from 'react'
 import { Pencil, Plus, Search } from 'lucide-react'
@@ -43,14 +44,14 @@ export function RegionalManagementClient({ regionals }: { regionals: Regional[] 
   }, [rows, search])
 
   async function refreshRows() {
-    const response = await fetch('/api/regionals', { cache: 'no-store' })
+    const response = await csrfFetch('/api/regionals', { cache: 'no-store' })
     const payload = await response.json()
     if (response.ok && payload.ok) setRows(payload.data)
   }
 
   async function runAction(path: string, init: RequestInit = {}) {
     setError('')
-    const response = await fetch(path, {
+    const response = await csrfFetch(path, {
       ...init,
       headers: { 'content-type': 'application/json', ...(init.headers ?? {}) },
     })

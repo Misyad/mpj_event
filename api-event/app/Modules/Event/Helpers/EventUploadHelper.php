@@ -8,17 +8,20 @@ use Illuminate\Support\Str;
 
 class EventUploadHelper
 {
-    public static function storePoster(string $eventId, UploadedFile $file): string
+    public static function storePoster(string $eventId, string $contents, string $extension): string
     {
-        return Storage::url($file->store("event/posters/{$eventId}", 'public'));
+        $path = "event/posters/{$eventId}/".Str::uuid().'.'.$extension;
+        Storage::disk('public')->put($path, $contents);
+        return Storage::disk('public')->url($path);
     }
 
-    public static function storePaymentProof(string $eventId, string $participantId, UploadedFile $file): string
+    public static function storePaymentProof(string $eventId, string $participantId, string $contents, string $extension): string
     {
-        $extension = strtolower($file->extension() ?: $file->guessExtension() ?: 'jpg');
         $filename = now()->format('YmdHis').'-'.Str::uuid().'.'.$extension;
+        $path = "event/payment-proofs/{$eventId}/{$participantId}/{$filename}";
+        Storage::disk('local')->put($path, $contents);
 
-        return $file->storeAs("event/payment-proofs/{$eventId}/{$participantId}", $filename, 'local');
+        return $path;
     }
 
     public static function storeIdentityPhoto(string $eventId, UploadedFile $file): string

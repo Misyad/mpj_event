@@ -1,33 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { ApiEventError } from '@/lib/api-event/client'
+import { closeAdminEventRegistrationWithApiEvent, getAdminEventFromApiEvent } from '@/lib/api-event/events'
 import { isPublishedStatus } from '@/lib/event-status'
-import { getEventFromDb, updateEventInDb } from '@/lib/server/events'
 import { recordAdminActivity, requireAdminPermission, requireRegionalScope } from '@/lib/server/rbac'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-type RouteContext = {
-  params: Promise<{ id: string }>
-}
+type RouteContext = { params: Promise<{ id: string }> }
 
 export async function POST(request: NextRequest, context: RouteContext) {
   const { id } = await context.params
 
   try {
-    const session = await requireAdminPermission(request, 'events.update')
+    const session = await requireAdminPermission(request, 'events.update', { regionalScopedApi: true })
     const regionalId = requireRegionalScope(session, null)
-    const event = await getEventFromDb(id)
-    if (!event) return NextResponse.json({ ok: false, error: 'Event tidak ditemukan' }, { status: 404 })
+    const event = await getAdminEventFromApiEvent(id)
     if (event.scope !== 'regional' || event.regionId !== regionalId) throw new Error('Regional scope tidak valid')
     if (isPublishedStatus(event.status)) throw new Error('Event yang sudah published tidak bisa diarsipkan oleh regional')
 
-    const updated = await updateEventInDb(event.id, {
-      status: 'registration_closed',
-      scope: 'regional',
-      regionId: regionalId,
-      region_id: regionalId,
-    })
-    await recordAdminActivity(request, {
+    const updated = await closeAdminEventRegistrationWithApiEvent(id)
+    await recordAdminActivity(session, request, {
       action: 'regional_event.archived',
       entityType: 'event',
       entityId: event.id,
@@ -36,6 +29,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ ok: true, data: updated })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Gagal mengarsipkan event'
-    return NextResponse.json({ ok: false, error: message }, { status: message === 'Unauthorized' ? 401 : message === 'Forbidden' || message.includes('Regional') ? 403 : 400 })
+    const status = error instanceof ApiEventError ? error.status : message === 'Unauthorized' ? 401 : message === 'Forbidden' || message.includes('Regional') ? 403 : 400
+    return NextResponse.json({ ok: false, error: message }, { status })
   }
 }

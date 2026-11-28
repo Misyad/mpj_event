@@ -22,12 +22,11 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const actor = await requireAdminPermission(request, 'master-data.write')
     const data = await updateMasterMedia(id, await request.json(), actor)
     if (!data) return NextResponse.json({ ok: false, error: 'Media tidak ditemukan' }, { status: 404 })
-    await recordAdminActivity(request, {
+    await recordAdminActivity(actor, request, {
       action: 'master_media.updated',
       entityType: 'master_media',
       entityId: data.id,
       metadata: { name: data.name, region: data.region, status: data.status },
-      permission: 'master-data.write',
     })
     return NextResponse.json({ ok: true, data })
   } catch (error) {

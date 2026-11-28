@@ -1,5 +1,6 @@
 'use client'
 
+import { csrfFetch } from '@/lib/auth/csrf-client'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -123,7 +124,7 @@ async function uploadPoster(file: File) {
   const formData = new FormData()
   formData.append('file', file)
 
-  const response = await fetch('/api/admin/uploads/poster', {
+  const response = await csrfFetch('/api/admin/uploads/poster', {
     method: 'POST',
     body: formData,
   })
@@ -142,6 +143,7 @@ export default function NewEventPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [submitError, setSubmitError] = useState('')
+  const [paymenkuEnabled, setPaymenkuEnabled] = useState(false)
   const [paymenkuChannels, setPaymenkuChannels] = useState<PaymenkuChannel[]>([])
   const [isLoadingChannels, setIsLoadingChannels] = useState(false)
   const [customFieldOptionText, setCustomFieldOptionText] = useState<Record<string, string>>({})
@@ -151,13 +153,38 @@ export default function NewEventPage() {
   }
 
   useEffect(() => {
-    if (!form.isPaid || form.paymentMethod !== 'gateway' || paymenkuChannels.length > 0 || isLoadingChannels) return
+    let active = true
+
+    async function loadPaymenkuStatus() {
+      try {
+        const response = await csrfFetch('/api/paymenku/status', { cache: 'no-store' })
+        const payload = await response.json()
+        const enabled = response.ok && payload.ok && payload.data?.enabled === true
+        if (!active) return
+        setPaymenkuEnabled(enabled)
+        if (!enabled) setForm((current) => ({ ...current, paymentMethod: 'manual' }))
+      } catch {
+        if (active) {
+          setPaymenkuEnabled(false)
+          setForm((current) => ({ ...current, paymentMethod: 'manual' }))
+        }
+      }
+    }
+
+    loadPaymenkuStatus()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!paymenkuEnabled || !form.isPaid || form.paymentMethod !== 'gateway' || paymenkuChannels.length > 0 || isLoadingChannels) return
 
     let active = true
     async function loadChannels() {
       setIsLoadingChannels(true)
       try {
-        const response = await fetch('/api/paymenku/channels', { cache: 'no-store' })
+        const response = await csrfFetch('/api/paymenku/channels', { cache: 'no-store' })
         const payload = await response.json()
         if (!response.ok || !payload.ok) throw new Error(payload.error || 'Gagal memuat channel Paymenku')
         if (active) setPaymenkuChannels(payload.data ?? [])
@@ -172,7 +199,7 @@ export default function NewEventPage() {
     return () => {
       active = false
     }
-  }, [form.isPaid, form.paymentMethod, isLoadingChannels, paymenkuChannels.length])
+  }, [form.isPaid, form.paymentMethod, isLoadingChannels, paymenkuChannels.length, paymenkuEnabled])
 
   function addSpeaker() {
     update('speakers', [...form.speakers, { id: Date.now().toString(), name: '', topic: '', kelas: '' }])
@@ -290,6 +317,9 @@ export default function NewEventPage() {
       if (form.eventType === 'Sistem Kelas' && classes.length === 0) {
         throw new Error('Minimal satu kelas wajib dibuat untuk event Sistem Kelas')
       }
+      if (form.isPaid && form.paymentMethod === 'gateway' && !paymenkuEnabled) {
+        throw new Error('Paymenku sedang dinonaktifkan. Gunakan transfer manual.')
+      }
       if (form.isPaid && form.paymentMethod === 'gateway' && !form.paymenkuChannelCode) {
         throw new Error('Channel Paymenku wajib dipilih.')
       }
@@ -301,7 +331,7 @@ export default function NewEventPage() {
       const posterUrl = await uploadPoster(form.posterFile)
       const eventTime = form.time || '00:00'
       const startDate = toEventDateTimeIso(form.date, eventTime)
-      const response = await fetch('/api/admin/events', {
+      const response = await csrfFetch('/api/admin/events', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -326,14 +356,14 @@ export default function NewEventPage() {
           allowPublic: form.isOpenForPublic,
           is_paid: form.isPaid,
           isPaidEvent: form.isPaid,
-          payment_method: form.isPaid ? form.paymentMethod : 'manual',
-          paymentMethod: form.isPaid ? form.paymentMethod : 'manual',
-          gateway_provider: form.isPaid && form.paymentMethod === 'gateway' ? 'paymenku' : null,
-          gatewayProvider: form.isPaid && form.paymentMethod === 'gateway' ? 'paymenku' : null,
-          gateway_config: form.isPaid && form.paymentMethod === 'gateway'
+          payment_method: form.isPaid && paymenkuEnabled ? form.paymentMethod : 'manual',
+          paymentMethod: form.isPaid && paymenkuEnabled ? form.paymentMethod : 'manual',
+          gateway_provider: form.isPaid && paymenkuEnabled && form.paymentMethod === 'gateway' ? 'paymenku' : null,
+          gatewayProvider: form.isPaid && paymenkuEnabled && form.paymentMethod === 'gateway' ? 'paymenku' : null,
+          gateway_config: form.isPaid && paymenkuEnabled && form.paymentMethod === 'gateway'
             ? { channelCode: form.paymenkuChannelCode, channelName: form.paymenkuChannelName }
             : null,
-          gatewayConfig: form.isPaid && form.paymentMethod === 'gateway'
+          gatewayConfig: form.isPaid && paymenkuEnabled && form.paymentMethod === 'gateway'
             ? { channelCode: form.paymenkuChannelCode, channelName: form.paymenkuChannelName }
             : null,
           bank_account: {
@@ -690,7 +720,7 @@ export default function NewEventPage() {
               <div className="grid grid-cols-2 gap-2">
                 {[
                   { value: 'manual', label: 'Transfer Manual', desc: 'Kode unik 3 digit' },
-                  { value: 'gateway', label: 'Paymenku', desc: 'QRIS, VA, e-wallet' },
+                  ...(paymenkuEnabled ? [{ value: 'gateway', label: 'Paymenku', desc: 'QRIS, VA, e-wallet' }] : []),
                 ].map(opt => (
                   <button key={opt.value} type="button" onClick={() => update('paymentMethod', opt.value as PaymentMethod)}
                     className={`p-3 rounded-xl border-2 text-left transition-all ${form.paymentMethod === opt.value ? 'border-[#1B4332] bg-[#1B4332]/5' : 'border-gray-200 hover:border-gray-300'}`}>
@@ -700,6 +730,12 @@ export default function NewEventPage() {
                 ))}
               </div>
             </div>
+
+            {!paymenkuEnabled ? (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                Paymenku sedang dinonaktifkan. Pembayaran peserta tetap menggunakan transfer manual.
+              </p>
+            ) : null}
 
             {/* Bank Account (for manual) */}
             {form.paymentMethod === 'manual' && (

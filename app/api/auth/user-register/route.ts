@@ -1,14 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getClientIp, logSecurityEvent, validateRegistrationPayload } from '@/lib/auth/registration-security'
+import {
+  getClientIp,
+  isUserRegistrationOtpEnabled,
+  logSecurityEvent,
+  validateRegistrationPayload,
+} from '@/lib/auth/registration-security'
+import { assertSameOriginMutation } from '@/lib/auth/same-origin'
 import { createPublicUserAccount } from '@/lib/server/public-user-registration'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: NextRequest) {
-  const ipAddress = getClientIp(request)
-
   try {
+    assertSameOriginMutation(request)
+    if (isUserRegistrationOtpEnabled()) {
+      return NextResponse.json({ ok: false, error: 'Not found' }, { status: 404 })
+    }
+
+    const ipAddress = getClientIp(request)
     const rawBody = await request.text()
     const body = rawBody ? JSON.parse(rawBody) : {}
     const validation = validateRegistrationPayload(body)

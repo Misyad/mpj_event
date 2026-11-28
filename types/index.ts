@@ -17,6 +17,8 @@ export type LocationType = 'offline' | 'online'
 export type EventPaymentMethod = 'manual' | 'gateway'
 export type GatewayProvider = 'paymenku' | string
 export type GatewayConfig = {
+  channel_code?: string
+  channel_name?: string
   channelCode?: string
   channelName?: string
 }
@@ -74,6 +76,8 @@ export interface Event {
   isPaidEvent?: boolean
   payment_method?: EventPaymentMethod
   paymentMethod?: EventPaymentMethod
+  registration_payment_ready?: boolean
+  registration_payment_message?: string | null
   gateway_provider?: GatewayProvider | null
   gatewayProvider?: GatewayProvider | null
   gateway_config?: GatewayConfig | null
@@ -87,7 +91,7 @@ export interface Event {
   regionId?: string | null
   isPublished?: boolean
   isPublic?: boolean
-  bank_account: BankAccount
+  bank_account: BankAccount | null
   // New fields
   max_participants?: number
   quota?: number
@@ -205,7 +209,11 @@ export interface Participant {
   payment?: {
     id?: string | null
     method?: EventPaymentMethod | string | null
+    provider?: string | null
     channel?: string | null
+    payUrl?: string | null
+    qrUrl?: string | null
+    expiresAt?: string | null
     status?: string | null
     paymentProof?: {
       url: string
@@ -226,6 +234,7 @@ export interface Participant {
   attendedAt?: string | null
   crew?: Crew
   guest?: Guest
+  event?: Pick<Event, 'id' | 'title'> & Partial<Omit<Event, 'id' | 'title' | 'status'>> & { status?: string }
   customAnswers?: Record<string, unknown>
 }
 

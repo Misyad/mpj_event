@@ -1,5 +1,6 @@
 'use client'
 
+import { csrfFetch } from '@/lib/auth/csrf-client'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
 import { ChevronDown, Plus, Search, X } from 'lucide-react'
@@ -66,7 +67,7 @@ export function SpeakerCombobox({ value, onChange, placeholder = 'Cari narasumbe
     let active = true
     async function loadSpeakers() {
       try {
-        const response = await fetch('/api/admin/speakers', { cache: 'no-store' })
+        const response = await csrfFetch('/api/admin/speakers', { cache: 'no-store' })
         const payload = await response.json()
         if (!response.ok || !payload.ok) throw new Error(payload.error || 'Gagal memuat narasumber')
         if (active) setSpeakers(payload.data)
@@ -139,7 +140,7 @@ export function SpeakerCombobox({ value, onChange, placeholder = 'Cari narasumbe
     try {
       setIsCreating(true)
       setCreateError('')
-      const response = await fetch('/api/admin/speakers', {
+      const response = await csrfFetch('/api/admin/speakers', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),

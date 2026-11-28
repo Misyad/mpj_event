@@ -1,5 +1,6 @@
 'use client'
 
+import { csrfFetch } from '@/lib/auth/csrf-client'
 import type { FormEvent } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
@@ -46,7 +47,7 @@ export default function NewSpeakerPage() {
     let active = true
     async function loadSpeakers() {
       try {
-        const response = await fetch('/api/admin/speakers', { cache: 'no-store' })
+        const response = await csrfFetch('/api/admin/speakers', { cache: 'no-store' })
         const payload = await response.json()
         if (active && response.ok && payload.ok) setExistingSpeakers(payload.data ?? [])
       } catch {
@@ -87,7 +88,7 @@ export default function NewSpeakerPage() {
     try {
       setIsSubmitting(true)
       setError('')
-      const response = await fetch('/api/admin/speakers', {
+      const response = await csrfFetch('/api/admin/speakers', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({

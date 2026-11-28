@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { AUTH_ROLES } from '@/lib/auth/roles'
-import { getPublicUserProfile, getSessionFromRequest, updatePublicUserProfile } from '@/lib/server/rbac'
+import { getPublicUserProfile, getSessionFromRequest, requirePublicUserMutation, updatePublicUserProfile } from '@/lib/server/rbac'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -25,7 +25,9 @@ export async function GET(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
-    const profile = await updatePublicUserProfile(request, await request.json())
+    const session = await requirePublicUserMutation(request)
+    const payload = await request.json()
+    const profile = await updatePublicUserProfile(session, payload)
     return NextResponse.json({ ok: true, data: profile })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Gagal menyimpan profil'

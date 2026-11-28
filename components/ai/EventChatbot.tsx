@@ -1,5 +1,6 @@
 'use client'
 
+import { csrfFetch } from '@/lib/auth/csrf-client'
 import { FormEvent, useMemo, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { Bot, Loader2, MessageCircle, RotateCcw, Send, X } from 'lucide-react'
@@ -54,7 +55,7 @@ export function EventChatbot() {
     setLoading(true)
 
     try {
-      const response = await fetch('/api/ai/chat', {
+      const response = await csrfFetch('/api/ai/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

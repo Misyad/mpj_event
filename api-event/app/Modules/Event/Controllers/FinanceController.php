@@ -14,6 +14,7 @@ class FinanceController extends Controller
     public function __construct(private readonly FinanceService $finance) {}
 
     public function summary(Request $request) { return EventApiResponse::success($this->finance->summary($request->query('event_id'))); }
+    public function categories() { return EventApiResponse::success($this->finance->categories()); }
     public function recap() { return EventApiResponse::success($this->finance->recap()); }
     public function transactions(string $eventId) { return FinanceTransactionResource::collection($this->finance->transactions($eventId)); }
     public function store(FinanceTransactionRequest $request, string $eventId) { return EventApiResponse::success(new FinanceTransactionResource($this->finance->create($eventId, $request->validated())), 'Transaksi event dibuat.', 201); }

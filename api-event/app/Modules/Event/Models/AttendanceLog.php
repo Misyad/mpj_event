@@ -2,10 +2,14 @@
 
 namespace App\Modules\Event\Models;
 
+use App\Modules\Event\Models\Concerns\HasRegionalActorScope;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AttendanceLog extends Model
 {
+    use HasRegionalActorScope;
+
     protected $table = 'event_attendance_logs';
 
     protected $fillable = [
@@ -17,4 +21,9 @@ class AttendanceLog extends Model
         'scanned_at' => 'datetime',
         'success' => 'boolean',
     ];
+
+    public function event(): BelongsTo
+    {
+        return $this->belongsTo(Event::class, 'event_id');
+    }
 }

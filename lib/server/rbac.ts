@@ -1,10 +1,12 @@
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'crypto'
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import type { NextRequest } from 'next/server'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import type { AuthRole } from '@/lib/auth/roles'
 import { AUTH_ROLES, getAuthRoleConfig } from '@/lib/auth/roles'
 import { ADMIN_PERMISSIONS, ADMIN_REGIONAL_DEFAULT_PERMISSIONS, type AdminPermission, hasPermission } from '@/lib/auth/permissions'
+import { assertSameOriginMutation } from '@/lib/auth/same-origin'
+import { assertSessionCsrf, assertSessionCsrfCookie } from '@/lib/auth/session-csrf'
 import { createAccessToken, verifyAccessToken, type AccessTokenPayload } from '@/lib/auth/token'
 import { withDb } from '@/lib/server/db'
 import { ensureEventV4Schema } from '@/lib/server/events'
@@ -348,32 +350,42 @@ async function seedRbacDefaults(connection: PoolConnection) {
     )
   }
 
-  await assignPermissions(connection, superRoleId, ['*'])
-  await assignPermissions(connection, regionalRoleId, ADMIN_REGIONAL_DEFAULT_PERMISSIONS)
-  await assignPermissions(connection, userRoleId, [])
+  // Runtime requests must never restore revoked grants or create predictable
+  // demo accounts. A fresh environment may opt in once, explicitly.
+  if (process.env.MPJ_BOOTSTRAP_RBAC === 'true') {
+    await assignPermissions(connection, superRoleId, ['*'])
+    await assignPermissions(connection, regionalRoleId, ADMIN_REGIONAL_DEFAULT_PERMISSIONS)
+    await assignPermissions(connection, userRoleId, [])
+  }
 
-  await upsertSeedUser(connection, {
-    id: 'user-super-admin',
-    fullName: 'Super Admin MPJ',
-    email: 'superadmin@mpj.local',
-    password: 'Admin123!',
-    roleId: superRoleId,
-  })
-  await upsertSeedUser(connection, {
-    id: 'user-regional-jatim',
-    fullName: 'Admin Regional Jawa Timur',
-    email: 'regional.jatim@mpj.local',
-    password: 'Admin123!',
-    roleId: regionalRoleId,
-    regionalId: 'regional-jatim',
-  })
-  await upsertSeedUser(connection, {
-    id: 'user-public-demo',
-    fullName: 'User Peserta MPJ',
-    email: 'user@mpj.local',
-    password: 'Admin123!',
-    roleId: userRoleId,
-  })
+  if (process.env.NODE_ENV !== 'production' && process.env.MPJ_ENABLE_DEMO_SEED === 'true') {
+    const demoSeedPassword = process.env.MPJ_DEMO_SEED_PASSWORD?.trim() ?? ''
+    if (demoSeedPassword.length < 12) {
+      throw new Error('MPJ_DEMO_SEED_PASSWORD minimal 12 karakter saat demo seed diaktifkan')
+    }
+    await upsertSeedUser(connection, {
+      id: 'user-super-admin',
+      fullName: 'Super Admin MPJ',
+      email: 'superadmin@mpj.local',
+      password: demoSeedPassword,
+      roleId: superRoleId,
+    })
+    await upsertSeedUser(connection, {
+      id: 'user-regional-jatim',
+      fullName: 'Admin Regional Jawa Timur',
+      email: 'regional.jatim@mpj.local',
+      password: demoSeedPassword,
+      roleId: regionalRoleId,
+      regionalId: 'regional-jatim',
+    })
+    await upsertSeedUser(connection, {
+      id: 'user-public-demo',
+      fullName: 'User Peserta MPJ',
+      email: 'user@mpj.local',
+      password: demoSeedPassword,
+      roleId: userRoleId,
+    })
+  }
 }
 
 async function assignPermissions(connection: PoolConnection, roleId: string, permissions: readonly string[]) {
@@ -455,12 +467,9 @@ export async function getPublicUserProfile(userId: string): Promise<PublicUserPr
 }
 
 export async function updatePublicUserProfile(
-  request: NextRequest,
+  session: AdminSession,
   payload: { fullName?: string; whatsapp?: string; institution?: string; institution_name?: string; niam?: string | null },
 ) {
-  const session = await getSessionFromRequest(request, AUTH_ROLES.user)
-  if (!session) throw new Error('Unauthorized')
-
   return withDb(async (db) => {
     const connection = await db.getConnection()
     try {
@@ -569,7 +578,7 @@ export async function writeActivityLog(
   await connection.query<ResultSetHeader>(
     `
       INSERT INTO admin_activity_logs (id, user_id, action, entity_type, entity_id, metadata, ip_address, user_agent)
-      VALUES (:id, :userId, :action, :entityType, :entityId, CAST(:metadata AS JSON), :ipAddress, :userAgent)
+      VALUES (:id, :userId, :action, :entityType, :entityId, :metadata, :ipAddress, :userAgent)
     `,
     {
       id: randomUUID(),
@@ -630,6 +639,7 @@ async function getRegionalId(connection: PoolConnection, userId: string) {
 }
 
 export async function loginAdmin(request: NextRequest, payload: { role?: AuthRole; email: string; password: string; remember: boolean }) {
+  assertSameOriginMutation(request)
   return withDb(async (db) => {
     const connection = await db.getConnection()
     const meta = requestMeta(request)
@@ -741,6 +751,7 @@ export async function loginAdmin(request: NextRequest, payload: { role?: AuthRol
 }
 
 export async function refreshAdminSession(request: NextRequest) {
+  assertSameOriginMutation(request)
   return withDb(async (db) => {
     const connection = await db.getConnection()
     try {
@@ -770,7 +781,12 @@ export async function refreshAdminSession(request: NextRequest) {
         const session = sessions[0]
         if (!session || session.status !== 'active' || !verifyPassword(refreshSecret, String(session.refresh_token_hash))) continue
 
-        const permissions = await getUserPermissions(connection, String(session.user_id))
+        assertSessionCsrf(request, {
+          sessionId: String(session.id),
+          userId: String(session.user_id),
+          role,
+        })
+        const permissions = await getUserPermissions(connection, String(session.user_id), role)
         const maxAge = 60 * 60 * 8
         const expiresAt = Math.floor(Date.now() / 1000) + maxAge
         const accessToken = await createAccessToken({
@@ -786,6 +802,7 @@ export async function refreshAdminSession(request: NextRequest) {
 
         await connection.query('UPDATE admin_sessions SET last_seen_at = NOW() WHERE id = :sessionId', { sessionId })
         return {
+          sessionId: String(session.id),
           role,
           accessToken,
           maxAge,
@@ -805,6 +822,7 @@ export async function refreshAdminSession(request: NextRequest) {
 }
 
 export async function revokeCurrentSession(request: NextRequest) {
+  assertSameOriginMutation(request)
   const accessSession = await getSessionFromRequest(request)
 
   return withDb(async (db) => {
@@ -850,6 +868,7 @@ export async function revokeCurrentSession(request: NextRequest) {
 
       if (!session) return null
 
+      assertSessionCsrf(request, session)
       await connection.query('UPDATE admin_sessions SET revoked_at = NOW() WHERE id = :sessionId AND revoked_at IS NULL', {
         sessionId: session.sessionId,
       })
@@ -867,13 +886,61 @@ export async function revokeCurrentSession(request: NextRequest) {
   })
 }
 
+async function validateActiveSession(payload: AccessTokenPayload): Promise<AdminSession | null> {
+  return withDb(async (db) => {
+    const connection = await db.getConnection()
+    try {
+      const [rows] = await connection.query<RowDataPacket[]>(
+        `
+          SELECT s.regional_id, u.email, u.full_name
+          FROM admin_sessions s
+          JOIN users u ON u.id = s.user_id
+          WHERE s.id = :sessionId
+            AND s.user_id = :userId
+            AND s.role_code = :role
+            AND s.revoked_at IS NULL
+            AND s.expires_at > NOW()
+            AND u.status = 'active'
+          LIMIT 1
+        `,
+        { sessionId: payload.sessionId, userId: payload.userId, role: payload.role },
+      )
+      const row = rows[0]
+      if (!row) return null
+
+      const roles = await getUserRoles(connection, payload.userId)
+      if (!roles.includes(payload.role)) return null
+
+      const storedRegionalId = row.regional_id ? String(row.regional_id) : null
+      const currentRegionalId = payload.role === AUTH_ROLES.regionalAdmin
+        ? await getRegionalId(connection, payload.userId)
+        : null
+      if (payload.role === AUTH_ROLES.regionalAdmin) {
+        if (!currentRegionalId || storedRegionalId !== currentRegionalId || payload.regionalId !== currentRegionalId) return null
+      } else if (storedRegionalId !== null || payload.regionalId !== null) {
+        return null
+      }
+
+      return {
+        ...payload,
+        regionalId: currentRegionalId,
+        permissions: await getUserPermissions(connection, payload.userId, payload.role),
+        email: String(row.email),
+        fullName: String(row.full_name),
+      }
+    } finally {
+      connection.release()
+    }
+  })
+}
+
 export async function getSessionFromRequest(request: NextRequest, role?: AuthRole): Promise<AdminSession | null> {
   const candidateRoles = role ? [role] : [AUTH_ROLES.superAdmin, AUTH_ROLES.regionalAdmin, AUTH_ROLES.user]
   for (const candidateRole of candidateRoles) {
     const config = getAuthRoleConfig(candidateRole)
     const token = config ? request.cookies.get(config.cookieName)?.value : undefined
     const payload = await verifyAccessToken(token)
-    if (payload && payload.role === candidateRole) return payload
+    if (payload && payload.role === candidateRole) return validateActiveSession(payload)
   }
   return null
 }
@@ -885,22 +952,76 @@ export async function getCurrentAdminSession(role?: AuthRole): Promise<AdminSess
     const config = getAuthRoleConfig(candidateRole)
     const token = config ? cookieStore.get(config.cookieName)?.value : undefined
     const payload = await verifyAccessToken(token)
-    if (payload && payload.role === candidateRole) return payload
+    if (payload && payload.role === candidateRole) return validateActiveSession(payload)
   }
   return null
 }
 
-export async function requireAdminPermission(request: NextRequest, permission: AdminPermission) {
+export async function getOptionalPublicMutationSession(request: NextRequest) {
+  const session = await getSessionFromRequest(request, AUTH_ROLES.user)
+  assertSameOriginMutation(request)
+  if (session) assertSessionCsrf(request, session)
+  return session
+}
+
+export async function requirePublicUserMutation(request: NextRequest) {
+  const session = await getSessionFromRequest(request, AUTH_ROLES.user)
+  if (!session) throw new Error('Unauthorized')
+  assertSameOriginMutation(request)
+  assertSessionCsrf(request, session)
+  return session
+}
+
+export async function requireAdminPermission(
+  request: NextRequest,
+  permission: AdminPermission,
+  options: { regionalScopedApi?: boolean } = {},
+) {
   const session = await getSessionFromRequest(request)
   if (!session) throw new Error('Unauthorized')
+  assertSameOriginMutation(request)
+  assertSessionCsrf(request, session)
   if (!hasPermission(session.permissions, permission)) throw new Error('Forbidden')
+  if (session.role === AUTH_ROLES.regionalAdmin && options.regionalScopedApi !== true) {
+    throw new Error('Regional route belum dimigrasikan ke scoped API')
+  }
   return session
 }
 
 export async function requireSuperAdmin(request: NextRequest) {
   const session = await getSessionFromRequest(request, AUTH_ROLES.superAdmin)
   if (!session) throw new Error('Unauthorized')
+  assertSameOriginMutation(request)
+  assertSessionCsrf(request, session)
   return session
+}
+
+export async function requireCurrentAdminPermission(permission: AdminPermission) {
+  const session = await getCurrentAdminSession()
+  if (!session) throw new Error('Unauthorized')
+  await requireSameOriginServerAction()
+  const cookieStore = await cookies()
+  assertSessionCsrfCookie(cookieStore, session)
+  if (!hasPermission(session.permissions, permission)) throw new Error('Forbidden')
+  return session
+}
+
+export async function getOptionalPublicServerActionSession() {
+  const session = await getCurrentAdminSession(AUTH_ROLES.user)
+  await requireSameOriginServerAction()
+  if (session) {
+    const cookieStore = await cookies()
+    assertSessionCsrfCookie(cookieStore, session)
+  }
+  return session
+}
+
+export async function requireSameOriginServerAction() {
+  const headerStore = await headers()
+  assertSameOriginMutation({
+    method: 'POST',
+    headers: headerStore,
+  })
 }
 
 export function requireRegionalScope(session: AdminSession, requestedRegionalId: string | null | undefined) {
@@ -1220,8 +1341,10 @@ export async function createRegionalAdmin(
       await ensureRbacSchema(connection)
       const fullName = payload.fullName.trim()
       const email = payload.email.trim().toLowerCase()
+      const password = payload.password?.trim() ?? ''
       if (!fullName || !email || !payload.regionalId) throw new Error('Nama, email, dan regional wajib diisi')
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Format email tidak valid')
+      if (password.length < 12) throw new Error('Password minimal 12 karakter')
 
       const [regionalRows] = await connection.query<RowDataPacket[]>(
         "SELECT id FROM regionals WHERE id = :regionalId AND status = 'active' LIMIT 1",
@@ -1243,7 +1366,7 @@ export async function createRegionalAdmin(
           userId,
           fullName,
           email,
-          passwordHash: hashPassword(payload.password || randomBytes(12).toString('hex')),
+          passwordHash: hashPassword(password),
         },
       )
       await connection.query('INSERT INTO user_roles (user_id, role_id) VALUES (:userId, :roleId)', { userId, roleId })
@@ -1461,16 +1584,15 @@ export type EntityActivityLog = {
 }
 
 export async function recordAdminActivity(
+  actor: AdminSession,
   request: NextRequest,
   payload: {
     action: string
     entityType?: string | null
     entityId?: string | null
     metadata?: Record<string, unknown>
-    permission?: AdminPermission
   },
 ) {
-  const actor = await requireAdminPermission(request, payload.permission ?? 'events.update')
   return withDb(async (db) => {
     const connection = await db.getConnection()
     try {

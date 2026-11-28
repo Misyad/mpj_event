@@ -22,12 +22,11 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const actor = await requireAdminPermission(request, 'master-data.write')
     const data = await updateMasterPesantren(id, await request.json(), actor)
     if (!data) return NextResponse.json({ ok: false, error: 'Pesantren tidak ditemukan' }, { status: 404 })
-    await recordAdminActivity(request, {
+    await recordAdminActivity(actor, request, {
       action: 'master_pesantren.updated',
       entityType: 'master_pesantren',
       entityId: data.id,
       metadata: { name: data.name, region: data.region, status: data.status },
-      permission: 'master-data.write',
     })
     return NextResponse.json({ ok: true, data })
   } catch (error) {

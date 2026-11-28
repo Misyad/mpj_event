@@ -24,12 +24,11 @@ export async function POST(request: NextRequest) {
   try {
     const actor = await requireAdminPermission(request, 'master-data.write')
     const data = await createMasterCrew(await request.json(), actor)
-    await recordAdminActivity(request, {
+    await recordAdminActivity(actor, request, {
       action: 'master_crew.created',
       entityType: 'crew_member',
       entityId: data.id,
       metadata: { niam: data.niam, name: data.full_name, unit: data.unit },
-      permission: 'master-data.write',
     })
     return NextResponse.json({ ok: true, data }, { status: 201 })
   } catch (error) {

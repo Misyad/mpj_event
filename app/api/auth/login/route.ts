@@ -3,6 +3,8 @@ import type { AuthRole } from '@/lib/auth/roles'
 import { getAuthRoleConfig } from '@/lib/auth/roles'
 import { getSafeRedirectPath } from '@/lib/auth/role-config'
 import { setRoleSessionCookies } from '@/lib/auth/session-cookies'
+import { createSessionCsrfToken } from '@/lib/auth/session-csrf'
+import { assertSameOriginMutation } from '@/lib/auth/same-origin'
 import { loginAdmin } from '@/lib/server/rbac'
 
 export const runtime = 'nodejs'
@@ -10,6 +12,7 @@ export const dynamic = 'force-dynamic'
 
 export async function POST(request: NextRequest) {
   try {
+    assertSameOriginMutation(request)
     const payload = await request.json()
     const role = typeof payload.role === 'string' ? (payload.role as AuthRole) : undefined
     const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : ''
@@ -48,6 +51,7 @@ export async function POST(request: NextRequest) {
       role: login.role,
       accessToken: login.accessToken,
       refreshToken: login.refreshToken,
+      csrfToken: createSessionCsrfToken({ sessionId: login.sessionId, userId: login.user.id, role: login.role }),
       maxAge: login.maxAge,
     })
 

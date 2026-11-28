@@ -1,0 +1,12 @@
+MPJ Event isolated staging
+source_ref=refs/remotes/origin/merge/rou-event-into-main
+source_commit=b2b62311e56fcf5901528e789ae70538468260dd
+app_container=mpj-event-stg-app
+api_container=mpj-event-stg-api
+db_container=mpj-event-stg-db
+network=mpj-event-stg-net
+volume=mpj-event-stg-db-data
+app_bind=127.0.0.1:3014
+api_bind=127.0.0.1:4014
+runtime_network_internal=true
+production_resources_reused=false

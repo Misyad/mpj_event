@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { clearRoleSessionCookies, setRoleSessionCookies } from '@/lib/auth/session-cookies'
+import { createSessionCsrfToken } from '@/lib/auth/session-csrf'
 import { refreshAdminSession } from '@/lib/server/rbac'
 
 export const runtime = 'nodejs'
@@ -12,6 +13,7 @@ export async function POST(request: NextRequest) {
     setRoleSessionCookies(response, {
       role: refreshed.role,
       accessToken: refreshed.accessToken,
+      csrfToken: createSessionCsrfToken({ sessionId: refreshed.sessionId, userId: refreshed.user.id, role: refreshed.role }),
       maxAge: refreshed.maxAge,
     })
     return response

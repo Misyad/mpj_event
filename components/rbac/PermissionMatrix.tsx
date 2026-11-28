@@ -1,5 +1,6 @@
 'use client'
 
+import { csrfFetch } from '@/lib/auth/csrf-client'
 import { useState } from 'react'
 import { Save } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -37,7 +38,7 @@ export function PermissionMatrix({ permissions, roles }: { permissions: Permissi
 
   async function save(role: RoleWithPermissions) {
     setMessage('')
-    const response = await fetch(`/api/super-admin/roles/${role.id}/permissions`, {
+    const response = await csrfFetch(`/api/super-admin/roles/${role.id}/permissions`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ permissions: role.permissions }),

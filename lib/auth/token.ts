@@ -29,7 +29,10 @@ function base64UrlDecode(value: string) {
 }
 
 async function getSigningKey() {
-  const secret = process.env.AUTH_TOKEN_SECRET || process.env.ADMIN_API_TOKEN || 'mpj-event-local-auth-secret'
+  const secret = process.env.AUTH_TOKEN_SECRET
+  if (!secret || encoder.encode(secret).byteLength < 32) {
+    throw new Error('AUTH_TOKEN_SECRET minimum 32 byte wajib dikonfigurasi')
+  }
   return crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify'])
 }
 

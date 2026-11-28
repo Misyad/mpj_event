@@ -2,6 +2,8 @@
 
 namespace App\Modules\Event\Resources;
 
+use App\Modules\Event\Services\EventPaymentReadiness;
+use App\Modules\Event\Support\PaymenkuFeature;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -9,6 +11,16 @@ class EventResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $paymenkuEnabled = PaymenkuFeature::enabled();
+        $paymentMethod = $paymenkuEnabled ? $this->payment_method : 'manual';
+        $paymentReadiness = app(EventPaymentReadiness::class)->evaluate($this->resource);
+        $registrationPaymentReady = $paymentReadiness['ready'];
+        $registrationPaymentMessage = $paymentReadiness['message'];
+        $projectsBankAccount = $this->is_paid
+            && $this->payment_method === 'manual'
+            && $this->relationLoaded('bankAccount')
+            && $this->bankAccount;
+
         return [
             'id' => $this->id,
             'title' => $this->title,
@@ -28,10 +40,19 @@ class EventResource extends JsonResource
             'current_participants' => (int) $this->current_participants,
             'status_pendaftaran' => $this->status_pendaftaran,
             'status' => $this->status,
-            'payment_method' => $this->payment_method,
-            'gateway_provider' => $this->gateway_provider,
-            'gateway_config' => $this->gateway_config,
-            'bank_account_id' => $this->bank_account_id,
+            'scope' => $this->scope,
+            'region_id' => $this->region_id,
+            'payment_method' => $paymentMethod,
+            'registration_payment_ready' => $registrationPaymentReady,
+            'registration_payment_message' => $registrationPaymentMessage,
+            'gateway_provider' => $paymenkuEnabled && $paymentMethod === 'gateway' ? $this->gateway_provider : null,
+            'gateway_config' => $paymenkuEnabled && $paymentMethod === 'gateway' ? $this->gateway_config : null,
+            'bank_account_id' => $projectsBankAccount ? $this->bank_account_id : null,
+            'bank_account' => $projectsBankAccount ? [
+                'bank_name' => $this->bankAccount->bank_name,
+                'account_number' => $this->bankAccount->account_number,
+                'account_name' => $this->bankAccount->account_name,
+            ] : null,
             'speaker' => new SpeakerResource($this->whenLoaded('speaker')),
             'custom_fields' => CustomFieldResource::collection($this->whenLoaded('customFields')),
             'created_at' => optional($this->created_at)->toISOString(),

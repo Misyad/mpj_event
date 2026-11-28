@@ -1,5 +1,6 @@
 'use client'
 
+import { csrfFetch } from '@/lib/auth/csrf-client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -125,8 +126,8 @@ export default function RegionalParticipantsPage() {
       setIsLoading(true)
       setError('')
       const [participantsResponse, eventsResponse] = await Promise.all([
-        fetch('/api/regional/participants', { cache: 'no-store' }),
-        fetch('/api/regional/events', { cache: 'no-store' }),
+        csrfFetch('/api/regional/participants', { cache: 'no-store' }),
+        csrfFetch('/api/regional/events', { cache: 'no-store' }),
       ])
       const [participantsPayload, eventsPayload] = await Promise.all([participantsResponse.json(), eventsResponse.json()])
       if (!participantsResponse.ok || !participantsPayload.ok) throw new Error(participantsPayload.error || 'Gagal memuat peserta regional')
@@ -225,7 +226,7 @@ export default function RegionalParticipantsPage() {
     try {
       setIsSaving(true)
       setError('')
-      const response = await fetch(editingParticipant ? `/api/regional/participants/${editingParticipant.id}` : '/api/regional/participants', {
+      const response = await csrfFetch(editingParticipant ? `/api/regional/participants/${editingParticipant.id}` : '/api/regional/participants', {
         method: editingParticipant ? 'PATCH' : 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(form),
@@ -245,7 +246,7 @@ export default function RegionalParticipantsPage() {
     try {
       setIsSaving(true)
       setError('')
-      const response = await fetch(`/api/regional/participants/${participant.id}/cancel`, { method: 'POST' })
+      const response = await csrfFetch(`/api/regional/participants/${participant.id}/cancel`, { method: 'POST' })
       const payload = await response.json()
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'Gagal membatalkan peserta')
       await loadData()
@@ -274,7 +275,7 @@ export default function RegionalParticipantsPage() {
       const rows = parseCsv(csvText)
       if (!importEventId) throw new Error('Event import wajib dipilih')
       if (rows.length === 0) throw new Error('CSV minimal berisi header dan satu baris data')
-      const response = await fetch('/api/regional/participants/import', {
+      const response = await csrfFetch('/api/regional/participants/import', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ event_id: importEventId, rows }),

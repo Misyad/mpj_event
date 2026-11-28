@@ -1,0 +1,110 @@
+name: mpj-event-staging
+
+services:
+  db:
+    image: mariadb:11.4
+    container_name: mpj-event-stg-db
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${DB_NAME}
+      MARIADB_USER: ${DB_USER}
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    volumes:
+      - mpj-event-stg-db-data:/var/lib/mysql
+    networks: [staging]
+    healthcheck:
+      test: ["CMD-SHELL", "mariadb-admin ping -h 127.0.0.1 -u root -p$$MARIADB_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    security_opt: [no-new-privileges:true]
+
+  api:
+    image: mpj-event-stg-api:b2b6231
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: mpj-event-stg-api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      ADMIN_API_TOKEN: ${ADMIN_API_TOKEN}
+      CORS_ORIGIN: https://convenience-pump-increased-questions.trycloudflare.com
+    ports:
+      - "127.0.0.1:4014:4000"
+    networks: [staging, edge]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    security_opt: [no-new-privileges:true]
+
+  app:
+    image: mpj-event-stg-app:b2b6231
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_APP_URL: https://convenience-pump-increased-questions.trycloudflare.com
+    container_name: mpj-event-stg-app
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      NEXT_PUBLIC_APP_URL: https://convenience-pump-increased-questions.trycloudflare.com
+      AUTH_COOKIE_SECURE: "true"
+      AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET}
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      MPJ_EVENT_API_URL: http://api:4000
+      MPJ_EVENT_API_BASE_URL: http://api:4000
+      MPJ_EVENT_API_ADMIN_TOKEN: ${ADMIN_API_TOKEN}
+      MPJ_EVENT_API_ACTOR_HMAC_SECRET: ${EVENT_API_ACTOR_HMAC_SECRET}
+      MPJ_API_BASE_URL: http://127.0.0.1:9
+      PAYMENKU_API_BASE_URL: http://127.0.0.1:9
+      PAYMENT_CREDENTIAL_ENCRYPTION_KEY: ${PAYMENT_CREDENTIAL_ENCRYPTION_KEY}
+    ports:
+      - "127.0.0.1:3014:3000"
+    networks: [staging, edge]
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health/db').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    security_opt: [no-new-privileges:true]
+
+networks:
+  staging:
+    name: mpj-event-stg-net
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.254.252.0/24
+  edge:
+    name: mpj-event-stg-edge
+    ipam:
+      config:
+        - subnet: 10.254.251.0/24
+
+volumes:
+  mpj-event-stg-db-data:
+    name: mpj-event-stg-db-data

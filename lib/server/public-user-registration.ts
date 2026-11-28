@@ -1,6 +1,5 @@
-import { randomUUID } from 'crypto'
+import { randomInt, randomUUID } from 'crypto'
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
-import type { NextRequest } from 'next/server'
 import type { RegistrationPayload } from '@/lib/auth/registration-security'
 import { sanitizeEmailForLog } from '@/lib/auth/registration-security'
 import { AUTH_ROLES } from '@/lib/auth/roles'
@@ -38,7 +37,7 @@ function cleanupPendingRegistrations() {
 }
 
 function generateOtpCode() {
-  return Math.random().toString().slice(2, 8).padStart(6, '0')
+  return randomInt(0, 1_000_000).toString().padStart(6, '0')
 }
 
 async function findUserByEmail(connection: PoolConnection, email: string) {
@@ -169,7 +168,7 @@ export async function storePendingRegistration(payload: RegistrationPayload) {
     lastSentAt: now,
   })
 
-  console.log(`[OTP GENERATED] ${sanitizeEmailForLog(email)} | Code: ${otpCode} | Valid: ${OTP_VALID_MINUTES} min`)
+  console.log(`[OTP GENERATED] ${sanitizeEmailForLog(email)} | Valid: ${OTP_VALID_MINUTES} min`)
 
   return { code: otpCode, expiresAt, canResendAt }
 }
@@ -243,44 +242,6 @@ export async function getUsersDebugSnapshot() {
           roles: user.roles ? String(user.roles).split(',') : [],
         })),
       }
-    } finally {
-      connection.release()
-    }
-  })
-}
-
-export async function seedTestPublicUser(_request?: NextRequest) {
-  return withDb(async (db) => {
-    const connection = await db.getConnection()
-    try {
-      await ensureRbacSchema(connection)
-      const email = 'test@mpjevent.com'
-      const existing = await findUserByEmail(connection, email)
-      const roleId = await getUserRoleId(connection)
-
-      if (existing) {
-        await connection.query(
-          `
-            INSERT INTO user_roles (user_id, role_id)
-            VALUES (:userId, :roleId)
-            ON DUPLICATE KEY UPDATE role_id = VALUES(role_id)
-          `,
-          { userId: String(existing.id), roleId },
-        )
-        return {
-          id: String(existing.id),
-          fullName: 'Test MPJ Event',
-          email,
-          role: AUTH_ROLES.user,
-        }
-      }
-
-      return await createPublicUserAccountInConnection(connection, {
-        fullName: 'Test MPJ Event',
-        email,
-        whatsapp: '081234567890',
-        password: '12345678',
-      })
     } finally {
       connection.release()
     }

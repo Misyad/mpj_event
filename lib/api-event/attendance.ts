@@ -21,7 +21,7 @@ export type AttendanceCheckInResult = {
 }
 
 export async function verifyAttendanceTicketWithApiEvent(token: string) {
-  const payload = await apiEventRequest<unknown>(`/event/attendance/verify/${encodeURIComponent(token)}`, { admin: true })
+  const payload = await apiEventRequest<unknown>(`/event/attendance/verify/${encodeURIComponent(token)}`, { admin: 'participants.read' })
   const record = asRecord(payload)
   return {
     valid: Boolean(record.valid),
@@ -32,7 +32,7 @@ export async function verifyAttendanceTicketWithApiEvent(token: string) {
 export async function checkInAttendanceWithApiEvent(payload: AttendanceCheckInPayload): Promise<AttendanceCheckInResult> {
   const response = await apiEventRequest<unknown>('/event/attendance/check-in', {
     method: 'POST',
-    admin: true,
+    admin: 'participants.verify',
     body: JSON.stringify({
       qr_token: payload.qrToken,
       scanner_name: payload.scannerName ?? undefined,
@@ -48,7 +48,7 @@ export async function checkInAttendanceWithApiEvent(payload: AttendanceCheckInPa
 }
 
 export async function getAttendanceLogWithApiEvent(eventId: string) {
-  const payload = await apiEventRequest<unknown>(`/event/attendance/${encodeURIComponent(eventId)}/log`, { admin: true })
+  const payload = await apiEventRequest<unknown>(`/event/attendance/${encodeURIComponent(eventId)}/log`, { admin: 'participants.read' })
   const rows = unwrapApiEventData<unknown[]>(payload)
   return (Array.isArray(rows) ? rows : []).map((row) => normalizeApiParticipant(row as ApiRecord))
 }

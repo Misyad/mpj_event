@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import type { ReactNode } from 'react'
 import { BarChart3, CreditCard, KeyRound, LayoutDashboard, Settings, UsersRound } from 'lucide-react'
 import { BrandMark } from '@/components/BrandMark'
@@ -18,7 +19,8 @@ const menuItems: Array<{ href: string; label: string; icon: typeof LayoutDashboa
 
 export default async function SuperAdminLayout({ children }: { children: ReactNode }) {
   const session = await getCurrentAdminSession(AUTH_ROLES.superAdmin)
-  const permissions = session?.permissions ?? []
+  if (!session) redirect('/auth/super-admin-login?next=%2Fsuper-admin')
+  const permissions = session.permissions
   const visibleItems = menuItems.filter((item) => !item.permission || hasPermission(permissions, item.permission))
 
   return (

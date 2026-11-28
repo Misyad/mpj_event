@@ -53,6 +53,7 @@ DB_PASSWORD=
 DB_NAME=app_db
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 AUTH_COOKIE_SECURE=false
+PAYMENKU_ENABLED=false
 PAYMENKU_API_BASE_URL=https://paymenku.com/api/v1
 PAYMENT_CREDENTIAL_ENCRYPTION_KEY=
 OPENAI_API_KEY=
@@ -100,10 +101,10 @@ GET /api/admin/events/{id}/approval-logs
 - **Rekap Keuangan Event**: UI rekap keuangan dibuat lebih mudah dibaca di desktop dan mobile, dengan ringkasan pemasukan, pengeluaran, saldo, transaksi, filter tanggal, dan export CSV.
 - **Layout admin**: Sidebar Admin Pusat menjaga area user/logout tetap terlihat pada desktop dan mobile walau menu panjang.
 
-Payment gateway Paymenku tersedia untuk event berbayar dengan metode `gateway`. Credential Paymenku pusat dikelola dari menu Admin Pusat `Payment Gateway`, sementara credential regional dikelola admin regional dari menu `Payment Gateway` miliknya sendiri. Admin Pusat hanya melihat status kelengkapan credential regional tanpa secret. Semua credential disimpan terenkripsi menggunakan `PAYMENT_CREDENTIAL_ENCRYPTION_KEY`. Callback webhook diarahkan ke:
+Payment gateway Paymenku tersedia di source tetapi **nonaktif secara bawaan** (`PAYMENKU_ENABLED=false`), sehingga transfer manual tetap menjadi satu-satunya metode peserta sampai aktivasi disetujui. Credential Paymenku pusat dikelola dari menu Admin Pusat `Payment Gateway`, sementara credential regional dikelola admin regional dari menu `Payment Gateway` miliknya sendiri. Admin Pusat hanya melihat status kelengkapan credential regional tanpa secret. Semua credential disimpan terenkripsi menggunakan `PAYMENT_CREDENTIAL_ENCRYPTION_KEY`. Saat nanti diaktifkan, callback webhook wajib diarahkan langsung ke Laravel:
 
 ```text
-POST /api/paymenku/webhook
+POST /api-event/v1/paymenku/webhook/{endpointKey}
 ```
 
 Webhook wajib memakai header `X-Paymenku-Signature` dan `X-Paymenku-Timestamp`; status peserta baru dikonfirmasi setelah signature valid dan status transaksi Paymenku terverifikasi.

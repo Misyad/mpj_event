@@ -1,4 +1,3 @@
-import { dummyEvents } from '@/lib/dummy'
 import { DEFAULT_CERTIFICATE_LAYOUT, normalizeCertificateLayout } from '@/components/certificates/certificate-template-layout'
 import { normalizeEventStatus } from '@/lib/event-status'
 import { getEventDateInputParts } from '@/utils/dateFormatter'
@@ -14,12 +13,6 @@ export const EVENT_API_BASE_URL =
   process.env.MPJ_EVENT_API_URL ||
   process.env.NEXT_PUBLIC_MPJ_EVENT_API_URL ||
   'https://api.projecthasan.com'
-
-const DEFAULT_BANK_ACCOUNT = {
-  bank_name: 'BCA',
-  account_number: '1234567890',
-  account_name: 'MPJ Indonesia',
-}
 
 export function normalizeEvent(event: Partial<Event> & { id: string; title: string }): Event {
   const startDate = event.start_date ?? event.dateStart ?? new Date().toISOString()
@@ -51,6 +44,8 @@ export function normalizeEvent(event: Partial<Event> & { id: string; title: stri
     isPaidEvent: Boolean(event.isPaidEvent ?? event.is_paid),
     payment_method: event.payment_method ?? event.paymentMethod ?? 'manual',
     paymentMethod: event.paymentMethod ?? event.payment_method ?? 'manual',
+    registration_payment_ready: event.registration_payment_ready,
+    registration_payment_message: event.registration_payment_message ?? null,
     gateway_provider: event.gateway_provider ?? event.gatewayProvider ?? null,
     gatewayProvider: event.gatewayProvider ?? event.gateway_provider ?? null,
     gateway_config: event.gateway_config ?? event.gatewayConfig ?? null,
@@ -64,7 +59,7 @@ export function normalizeEvent(event: Partial<Event> & { id: string; title: stri
     regionId: event.regionId,
     isPublished: event.isPublished,
     isPublic: event.isPublic,
-    bank_account: event.bank_account ?? DEFAULT_BANK_ACCOUNT,
+    bank_account: event.bank_account ?? null,
     max_participants: event.max_participants ?? event.quota ?? undefined,
     quota: event.quota ?? event.max_participants ?? undefined,
     current_participants: event.current_participants ?? event.registeredCount ?? 0,
@@ -102,10 +97,4 @@ export async function fetchEventsFromApi(): Promise<Event[]> {
   return payload.data.map(normalizeEvent)
 }
 
-export async function getEventsWithFallback(): Promise<Event[]> {
-  try {
-    return await fetchEventsFromApi()
-  } catch {
-    return dummyEvents
-  }
-}
+

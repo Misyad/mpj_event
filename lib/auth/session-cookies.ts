@@ -1,6 +1,7 @@
 import type { NextResponse } from 'next/server'
 import type { AuthRole } from '@/lib/auth/roles'
 import { AUTH_ROUTE_CONFIGS, getAuthRouteConfig } from '@/lib/auth/role-config'
+import { CSRF_COOKIE_NAME } from '@/lib/auth/session-csrf'
 
 export const ACTIVE_ROLE_COOKIE = 'mpj_active_role'
 
@@ -43,6 +44,7 @@ export function clearRoleSessionCookies(response: CookieResponse, options: { exc
 
   if (options.clearActiveRole ?? true) {
     expireCookie(response, ACTIVE_ROLE_COOKIE)
+    expireCookie(response, CSRF_COOKIE_NAME)
   }
 }
 
@@ -62,6 +64,7 @@ export function setRoleSessionCookies(
     role: AuthRole
     accessToken: string
     refreshToken?: string
+    csrfToken: string
     maxAge: number
   },
 ) {
@@ -87,5 +90,12 @@ export function setRoleSessionCookies(
     })
   }
 
+  response.cookies.set(CSRF_COOKIE_NAME, payload.csrfToken, {
+    httpOnly: false,
+    sameSite: 'strict',
+    secure: secureCookies(),
+    path: '/',
+    maxAge: payload.maxAge,
+  })
   setActiveRoleCookie(response, payload.role, payload.maxAge)
 }

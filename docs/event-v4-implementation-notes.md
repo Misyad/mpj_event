@@ -37,10 +37,10 @@
 - Regional dashboard reads backend event and participant summaries scoped to the regional admin session.
 - Regional event page has backend-scoped event data with client-side search, status/category filters, stats, and public/register actions.
 - Auth redirect hardening validates `next` by role and redirects authenticated users away from login pages.
-- Paymenku gateway is available as an external Payment Core provider while manual transfer remains supported.
-- Admin can choose a Paymenku channel per paid event, registration creates a Paymenku transaction, and the public form returns a checkout URL.
+- Paymenku gateway is implemented behind `PAYMENKU_ENABLED=false`; manual transfer remains the only participant payment path while the gate is off.
+- When explicitly enabled later, an admin can choose a Paymenku channel per paid event, registration creates a Paymenku transaction, and the public form returns a checkout URL.
 - Paymenku credentials are stored encrypted per owner: Admin Pusat manages only the pusat credential, Admin Regional manages its own regional credential, and the pusat dashboard only shows regional setup status without secrets.
-- Paymenku webhook is available at `POST /api/paymenku/webhook` and verifies `X-Paymenku-Signature` plus `X-Paymenku-Timestamp` before confirming participants.
+- Paymenku webhook is handled directly by Laravel at `POST /api-event/v1/paymenku/webhook/{endpointKey}` and verifies `X-Paymenku-Signature` plus `X-Paymenku-Timestamp` before confirming participants.
 - AI chatbot is available as a floating read-only operational assistant for public and admin surfaces. It can answer MPJ Event FAQ, summarize visible event data, and help check ticket/payment/attendance context without mutating records.
 
 ## Remaining Integration Work
@@ -63,6 +63,6 @@
 - `GET /api/admin/participants`
 - `GET /api/regional/participants`
 - `GET /api/paymenku/channels`
-- `POST /api/paymenku/webhook`
+- `POST /api-event/v1/paymenku/webhook/{endpointKey}`
 - `POST /api/paymenku/status/:id`
 - `POST /api/ai/chat`

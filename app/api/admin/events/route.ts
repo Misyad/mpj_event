@@ -1,26 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createEventInDb, getEventsFromDb } from '@/lib/server/events'
-import { AUTH_ROLES } from '@/lib/auth/roles'
-import { requireAdminPermission, requireRegionalScope } from '@/lib/server/rbac'
+import { ApiEventError } from '@/lib/api-event/client'
+import { createAdminEventWithApiEvent, getAdminEventsFromApiEvent } from '@/lib/api-event/events'
+import { requireAdminPermission } from '@/lib/server/rbac'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 function adminError(error: unknown) {
-  const message = error instanceof Error ? error.message : 'Unauthorized'
-  const status = message === 'Unauthorized' ? 401 : message === 'Forbidden' || message.includes('Regional') ? 403 : 400
-  return NextResponse.json({ ok: false, error: message }, { status })
+  return NextResponse.json(
+    { ok: false, error: error instanceof Error ? error.message : 'Gagal memproses event' },
+    { status: error instanceof ApiEventError ? error.status : 500 },
+  )
 }
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await requireAdminPermission(request, 'events.read')
-    const events = await getEventsFromDb()
-    const data =
-      session.role === AUTH_ROLES.regionalAdmin
-        ? events.filter((event) => event.scope === 'regional' && event.regionId === session.regionalId)
-        : events
-    return NextResponse.json({ ok: true, data })
+    await requireAdminPermission(request, 'events.read', { regionalScopedApi: true })
+    const events = await getAdminEventsFromApiEvent()
+    return NextResponse.json({ ok: true, data: events })
   } catch (error) {
     return adminError(error)
   }
@@ -28,18 +25,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await requireAdminPermission(request, 'events.create')
+    await requireAdminPermission(request, 'events.create', { regionalScopedApi: true })
     const payload = await request.json()
-    const eventPayload =
-      session.role === AUTH_ROLES.regionalAdmin
-        ? {
-            ...payload,
-            scope: 'regional',
-            regionId: requireRegionalScope(session, payload.regionId ?? payload.region_id),
-            region_id: requireRegionalScope(session, payload.regionId ?? payload.region_id),
-          }
-        : payload
-    const event = await createEventInDb(eventPayload)
+    const event = await createAdminEventWithApiEvent(payload)
     return NextResponse.json({ ok: true, data: event }, { status: 201 })
   } catch (error) {
     return adminError(error)

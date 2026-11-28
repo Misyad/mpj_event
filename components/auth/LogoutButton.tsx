@@ -1,5 +1,6 @@
 'use client'
 
+import { csrfFetch } from '@/lib/auth/csrf-client'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { LogOut } from 'lucide-react'
@@ -14,7 +15,7 @@ export function LogoutButton({ className, nextPath }: { className?: string; next
     setIsLoggingOut(true)
 
     try {
-      const response = await fetch('/api/auth/logout', {
+      const response = await csrfFetch('/api/auth/logout', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ next: nextPath ?? window.location.pathname + window.location.search }),

@@ -14,7 +14,7 @@ import {
   UserRound,
 } from 'lucide-react'
 import type { InstitutionOption } from '@/lib/institution-options'
-import type { Event } from '@/types'
+import type { Event, Participant } from '@/types'
 import { registerEventAction, uploadPaymentProofAction, validateNiamAction } from '@/lib/api-event/actions'
 
 type Step = 1 | 2
@@ -61,10 +61,6 @@ const MAX_PAYMENT_PROOF_SIZE = 4 * 1024 * 1024
 const PAYMENT_PROOF_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const PAYMENT_PROOF_ACCEPT = PAYMENT_PROOF_TYPES.join(',')
 
-function generateUniqueCode() {
-  return Math.floor(Math.random() * 900) + 100
-}
-
 function formatRupiah(amount: number) {
   return 'Rp ' + amount.toLocaleString('id-ID')
 }
@@ -89,6 +85,7 @@ export function RegisterForm({
   const router = useRouter()
   const [institutionOptions, setInstitutionOptions] = useState<InstitutionOption[]>([])
   const institutionRef = useRef<HTMLDivElement>(null)
+  const registrationIdempotencyKeyRef = useRef<string | null>(null)
 
   const [step, setStep] = useState<Step>(1)
   const [form, setForm] = useState<FormData>({
@@ -102,16 +99,17 @@ export function RegisterForm({
     customResponses: {},
     proofFile: null,
   })
-  const [uniqueCode] = useState(generateUniqueCode)
   const [member, setMember] = useState<MemberLookup | null>(null)
   const [isCheckingMember, setIsCheckingMember] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
+  const [registeredParticipant, setRegisteredParticipant] = useState<Participant | null>(null)
   const [submittedPayment, setSubmittedPayment] = useState<SubmittedPayment | null>(null)
   const [submitError, setSubmitError] = useState('')
   const [errorState, setErrorState] = useState<RegisterErrorState>('')
   const [institutionOpen, setInstitutionOpen] = useState(false)
   const [institutionQuery, setInstitutionQuery] = useState('')
+  const registrationLocked = Boolean(registeredParticipant)
   const isLoggedIn = registrationContext.isLoggedIn
   const profileComplete = Boolean(
     registrationContext.fullName
@@ -155,7 +153,16 @@ export function RegisterForm({
   const finalWhatsapp = isLoggedIn ? registrationContext.whatsapp ?? '' : form.whatsapp
   const finalPrice = event.is_paid ? (isNiamRegistration ? event.price_niam : event.price_public) : 0
   const usesGateway = event.is_paid && event.payment_method === 'gateway'
-  const totalAmount = event.is_paid ? finalPrice + (usesGateway ? 0 : uniqueCode) : 0
+  const hasManualBankAccount = !event.is_paid || usesGateway || Boolean(event.bank_account)
+  const registrationPaymentReady = event.registration_payment_ready === true
+  const registeredBankAccount = registeredParticipant ? registeredParticipant.event?.bank_account ?? null : null
+  const invoiceBasePrice = registeredParticipant?.event
+    ? (registeredParticipant.registration_path === 'NIAM'
+        ? registeredParticipant.event.price_niam ?? finalPrice
+        : registeredParticipant.event.price_public ?? finalPrice)
+    : finalPrice
+  const totalAmount = registeredParticipant ? registeredParticipant.unique_amount : 0
+  const uniqueCode = registeredParticipant ? Math.max(0, totalAmount - invoiceBasePrice) : 0
   const selectedClass = event.classes?.find((eventClass) => eventClass.id === form.selectedClassId)
   const hasClasses = Boolean(event.classes?.length)
 
@@ -172,6 +179,8 @@ export function RegisterForm({
     && (isLoggedIn ? profileComplete : isNiamRegistration || (Boolean(form.whatsapp) && Boolean(finalInstitution)))
     && (!hasClasses || Boolean(form.selectedClassId))
     && customFieldsValid
+    && hasManualBankAccount
+    && registrationPaymentReady
 
   useEffect(() => {
     function handleClickOutside(eventValue: MouseEvent) {
@@ -287,6 +296,7 @@ export function RegisterForm({
             registration_path: registrationPath,
             niam: registrationPath === 'NIAM' ? profileNiam : undefined,
             full_name: registrationPath === 'UMUM' ? finalName : undefined,
+            email: registrationPath === 'UMUM' ? form.email : undefined,
             institution_name: registrationPath === 'UMUM' ? finalInstitution : undefined,
             whatsapp: registrationPath === 'UMUM' ? finalWhatsapp : undefined,
           }
@@ -294,6 +304,7 @@ export function RegisterForm({
             registration_path: registrationPath,
             niam: member?.niam,
             full_name: finalName,
+            email: form.email,
             institution_name: finalInstitution,
             whatsapp: form.whatsapp,
           }
@@ -302,6 +313,7 @@ export function RegisterForm({
         ...identityPayload,
         class_id: form.selectedClassId,
         custom_responses: form.customResponses,
+        _idempotency_key: registrationIdempotencyKeyRef.current ??= globalThis.crypto.randomUUID(),
       })
 
       if (!payload.ok) {
@@ -314,16 +326,13 @@ export function RegisterForm({
       }
 
       const participant = payload.data.participant
-      const proofParticipant = event.is_paid && !usesGateway && form.proofFile
-        ? await uploadPaymentProof(participant.qr_token, form.proofFile)
-        : participant
-
+      setRegisteredParticipant(participant)
       setSubmittedPayment({
-        provider: null,
-        payUrl: null,
-        paymentId: proofParticipant.paymentId ?? payload.data.paymentId ?? null,
+        provider: participant.payment?.provider ?? null,
+        payUrl: participant.payment?.payUrl ?? participant.payment?.qrUrl ?? null,
+        paymentId: participant.paymentId ?? payload.data.paymentId ?? null,
       })
-      setSubmitted(true)
+      if (usesGateway || !event.is_paid) setSubmitted(true)
       if (!payload.data.requiresPayment) {
         const token = payload.data.ticketCode || participant.qr_token
         setTimeout(() => router.push(`/ticket?token=${encodeURIComponent(token)}`), 800)
@@ -335,6 +344,27 @@ export function RegisterForm({
       } else {
         setSubmitError(message)
       }
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  async function submitPaymentProof() {
+    setSubmitError('')
+    if (!registeredParticipant || !form.proofFile) return
+    setIsSubmitting(true)
+
+    try {
+      const proofParticipant = await uploadPaymentProof(registeredParticipant.qr_token, form.proofFile)
+      setRegisteredParticipant(proofParticipant)
+      setSubmittedPayment({
+        provider: proofParticipant.payment?.provider ?? null,
+        payUrl: proofParticipant.payment?.payUrl ?? proofParticipant.payment?.qrUrl ?? null,
+        paymentId: proofParticipant.paymentId ?? null,
+      })
+      setSubmitted(true)
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'Upload bukti transfer gagal')
     } finally {
       setIsSubmitting(false)
     }
@@ -399,7 +429,8 @@ export function RegisterForm({
           <button
             type="button"
             onClick={() => (step === 1 ? router.back() : setStep(1))}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8f0ec]"
+            disabled={registrationLocked}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8f0ec] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <ArrowLeft className="h-4 w-4 text-[#1B4332]" />
           </button>
@@ -609,13 +640,25 @@ export function RegisterForm({
               <SummaryRow label="Jalur" value={isNiamRegistration ? 'NIAM' : 'Umum'} />
             </div>
 
+            {!registrationPaymentReady ? (
+              <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                <p className="text-sm font-bold text-amber-900">Pendaftaran belum dapat dilanjutkan</p>
+                <p className="mt-1 text-sm leading-relaxed text-amber-800">
+                  {event.registration_payment_message
+                    || 'Konfigurasi pembayaran event ini belum siap. Silakan hubungi panitia.'}
+                </p>
+              </div>
+            ) : null}
+
             <button type="button" className={btnGold} disabled={!canContinueToPayment} onClick={() => setStep(2)}>
               Lanjut {event.is_paid ? 'ke Pembayaran' : 'Konfirmasi'}
             </button>
           </>
         ) : (
           <>
-            <p className="text-lg font-extrabold text-[#1B4332]">{event.is_paid ? 'Invoice Pembayaran' : 'Konfirmasi Pendaftaran'}</p>
+            <p className="text-lg font-extrabold text-[#1B4332]">
+              {event.is_paid && !usesGateway && registeredParticipant ? 'Invoice Pembayaran' : 'Konfirmasi Pendaftaran'}
+            </p>
 
             <div className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
               <SummaryRow label="Event" value={event.title} />
@@ -626,12 +669,12 @@ export function RegisterForm({
               {isNiamRegistration ? <SummaryRow label="NIAM" value={isLoggedIn ? profileNiam : normalizeNiam(form.niam)} /> : null}
               {selectedClass ? <SummaryRow label="Kelas" value={selectedClass.name} /> : null}
 
-              {event.is_paid ? (
+              {event.is_paid && (usesGateway || registeredParticipant) ? (
                 <>
                   <div className="space-y-2 border-t border-dashed border-gray-200 pt-3">
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-400">Harga tiket</span>
-                      <span className="font-semibold text-gray-700">{formatRupiah(finalPrice)}</span>
+                      <span className="font-semibold text-gray-700">{formatRupiah(invoiceBasePrice)}</span>
                     </div>
                     {!usesGateway ? (
                       <div className="flex justify-between text-sm">
@@ -648,13 +691,13 @@ export function RegisterForm({
               ) : null}
             </div>
 
-            {event.is_paid && !usesGateway ? (
+            {event.is_paid && !usesGateway && registeredParticipant && registeredBankAccount ? (
               <>
                 <div className="space-y-1 rounded-2xl bg-[#1B4332] p-5">
                   <p className="mb-2 text-xs font-bold uppercase tracking-widest text-[#C9A227]">Transfer ke</p>
-                  <p className="text-base font-bold text-white">{event.bank_account.bank_name}</p>
-                  <p className="text-2xl font-extrabold tracking-wider text-white">{event.bank_account.account_number}</p>
-                  <p className="text-sm text-gray-300">a/n {event.bank_account.account_name}</p>
+                  <p className="text-base font-bold text-white">{registeredBankAccount.bank_name}</p>
+                  <p className="text-2xl font-extrabold tracking-wider text-white">{registeredBankAccount.account_number}</p>
+                  <p className="text-sm text-gray-300">a/n {registeredBankAccount.account_name}</p>
                   <div className="mt-3 rounded-xl bg-white/10 px-3 py-2">
                     <p className="text-xs font-semibold text-[#C9A227]">
                       Transfer tepat {formatRupiah(totalAmount)} termasuk kode unik
@@ -676,11 +719,16 @@ export function RegisterForm({
                   </label>
                 </div>
 
-                <button type="button" className={btnGold} onClick={submitRegistration} disabled={isSubmitting || !form.proofFile}>
+                <button type="button" className={btnGold} onClick={submitPaymentProof} disabled={isSubmitting || !form.proofFile}>
                   {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                   Kirim Bukti Transfer
                 </button>
               </>
+            ) : event.is_paid && !usesGateway ? (
+              <button type="button" className={btnGold} onClick={submitRegistration} disabled={isSubmitting}>
+                {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                Buat Invoice Pembayaran
+              </button>
             ) : event.is_paid && usesGateway ? (
               <button type="button" className={btnGold} onClick={submitRegistration} disabled={isSubmitting}>
                 {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}

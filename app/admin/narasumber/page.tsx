@@ -1,5 +1,6 @@
 'use client'
 
+import { csrfFetch } from '@/lib/auth/csrf-client'
 import { useEffect, useMemo, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -86,7 +87,7 @@ export default function NarasumberPage() {
       try {
         setIsLoading(true)
         setError('')
-        const response = await fetch('/api/admin/speakers', { cache: 'no-store' })
+        const response = await csrfFetch('/api/admin/speakers', { cache: 'no-store' })
         const payload = await response.json()
         if (!response.ok || !payload.ok) throw new Error(payload.error || 'Gagal memuat data narasumber')
         if (active) setSpeakers(payload.data)
@@ -136,7 +137,7 @@ export default function NarasumberPage() {
     try {
       setIsSaving(true)
       setError('')
-      const response = await fetch(`/api/admin/speakers/${editingSpeaker.id}`, {
+      const response = await csrfFetch(`/api/admin/speakers/${editingSpeaker.id}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(toSpeakerPayload(editForm)),
@@ -158,7 +159,7 @@ export default function NarasumberPage() {
     try {
       setIsSaving(true)
       setError('')
-      const response = await fetch(`/api/admin/speakers/${deletingSpeaker.id}`, { method: 'DELETE' })
+      const response = await csrfFetch(`/api/admin/speakers/${deletingSpeaker.id}`, { method: 'DELETE' })
       const payload = await response.json()
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'Gagal menghapus narasumber')
       setSpeakers((current) => current.filter((speaker) => speaker.id !== deletingSpeaker.id))

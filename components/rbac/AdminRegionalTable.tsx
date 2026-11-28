@@ -1,5 +1,6 @@
 'use client'
 
+import { csrfFetch } from '@/lib/auth/csrf-client'
 import type { FormEvent } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { Activity, KeyRound, LogOut, Pencil, Search, ShieldOff, UserPlus } from 'lucide-react'
@@ -44,14 +45,14 @@ export function AdminRegionalTable({ admins, regionals }: { admins: AdminRegiona
   const [activity, setActivity] = useState<{ adminName: string; rows: ActivityRow[] } | null>(null)
   const [isCreating, setIsCreating] = useState(false)
   const [savingId, setSavingId] = useState<string | null>(null)
-  const [form, setForm] = useState({ fullName: '', email: '', password: 'Admin123!', regionalId: '' })
+  const [form, setForm] = useState({ fullName: '', email: '', password: '', regionalId: '' })
   const editingAdmin = rows.find((admin) => admin.id === editingId) ?? null
 
   useEffect(() => {
     let active = true
     async function loadActiveRegionals() {
       try {
-        const response = await fetch('/api/regionals?active=1', { cache: 'no-store' })
+        const response = await csrfFetch('/api/regionals?active=1', { cache: 'no-store' })
         const payload = await response.json()
         if (active && response.ok && payload.ok) setAvailableRegionals(payload.data)
       } catch {
@@ -73,14 +74,14 @@ export function AdminRegionalTable({ admins, regionals }: { admins: AdminRegiona
   }, [rows, search])
 
   async function refreshRows() {
-    const response = await fetch('/api/super-admin/admins', { cache: 'no-store' })
+    const response = await csrfFetch('/api/super-admin/admins', { cache: 'no-store' })
     const payload = await response.json()
     if (response.ok && payload.ok) setRows(payload.data)
   }
 
   async function runAction(path: string, init: RequestInit = {}) {
     setError('')
-    const response = await fetch(path, {
+    const response = await csrfFetch(path, {
       ...init,
       headers: { 'content-type': 'application/json', ...(init.headers ?? {}) },
     })
@@ -100,7 +101,7 @@ export function AdminRegionalTable({ admins, regionals }: { admins: AdminRegiona
         method: 'POST',
         body: JSON.stringify(form),
       })
-      setForm({ fullName: '', email: '', password: 'Admin123!', regionalId: '' })
+      setForm({ fullName: '', email: '', password: '', regionalId: '' })
       toast.success('Admin regional berhasil ditambahkan')
     } catch (createError) {
       const message = createError instanceof Error ? createError.message : 'Gagal membuat admin regional'
@@ -196,7 +197,7 @@ export function AdminRegionalTable({ admins, regionals }: { admins: AdminRegiona
   async function viewActivity(admin: AdminRegional) {
     try {
       setError('')
-      const response = await fetch(`/api/super-admin/admins/${admin.id}/activity`, { cache: 'no-store' })
+      const response = await csrfFetch(`/api/super-admin/admins/${admin.id}/activity`, { cache: 'no-store' })
       const payload = await response.json()
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'Gagal mengambil activity')
       setActivity({ adminName: admin.fullName, rows: payload.data })
@@ -213,7 +214,7 @@ export function AdminRegionalTable({ admins, regionals }: { admins: AdminRegiona
         </div>
       ) : null}
 
-      <form onSubmit={createAdmin} className="grid gap-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm lg:grid-cols-[1fr_1fr_180px_140px]">
+      <form onSubmit={createAdmin} className="grid gap-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm lg:grid-cols-[1fr_1fr_1fr_180px_140px]">
         <Input
           value={form.fullName}
           onChange={(event) => setForm((current) => ({ ...current, fullName: event.target.value }))}
@@ -228,6 +229,16 @@ export function AdminRegionalTable({ admins, regionals }: { admins: AdminRegiona
           type="email"
           className="h-10 rounded-xl"
           placeholder="email@mpj.id"
+        />
+        <Input
+          value={form.password}
+          onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))}
+          required
+          minLength={12}
+          type="password"
+          autoComplete="new-password"
+          className="h-10 rounded-xl"
+          placeholder="Password minimal 12 karakter"
         />
         <Select value={form.regionalId} onValueChange={(value) => selectRegional(value ?? '')}>
           <SelectTrigger className="h-10 rounded-xl">

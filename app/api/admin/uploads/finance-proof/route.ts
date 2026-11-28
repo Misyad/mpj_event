@@ -17,7 +17,7 @@ const ALLOWED_TYPES: Record<string, string> = {
 
 export async function POST(request: NextRequest) {
   try {
-    await requireAdminPermission(request, 'events.update')
+    await requireAdminPermission(request, 'finance.manage')
     const formData = await request.formData()
     const file = formData.get('file')
     if (!file || typeof file === 'string') throw new Error('File bukti wajib diupload')

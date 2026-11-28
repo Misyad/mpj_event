@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import {
   checkOtpRequestRateLimit,
   getClientIp,
+  isUserRegistrationOtpEnabled,
   logSecurityEvent,
   validateRegistrationPayload,
 } from '@/lib/auth/registration-security'
 import { storePendingRegistration } from '@/lib/server/public-user-registration'
+import { assertSameOriginMutation } from '@/lib/auth/same-origin'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -20,9 +22,13 @@ export const dynamic = 'force-dynamic'
  */
 
 export async function POST(request: NextRequest) {
-  const ipAddress = getClientIp(request)
-
   try {
+    assertSameOriginMutation(request)
+    if (!isUserRegistrationOtpEnabled()) {
+      return NextResponse.json({ ok: false, error: 'Not found' }, { status: 404 })
+    }
+
+    const ipAddress = getClientIp(request)
     const rawBody = await request.text()
     const body = rawBody ? JSON.parse(rawBody) : {}
 
@@ -67,15 +73,10 @@ export async function POST(request: NextRequest) {
       ipAddress,
     })
 
-    // In development, return code. In production, don't expose this
-    const isDev = process.env.NODE_ENV === 'development'
-
     return NextResponse.json({
       ok: true,
       message: 'OTP telah dikirim ke email Anda',
       canResendAt: new Date(otpData.canResendAt).toISOString(),
-      // SECURITY: Only in development
-      ...(isDev && { _dev_otp: otpData.code }),
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Permintaan OTP gagal'

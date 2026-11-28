@@ -29,10 +29,10 @@ export async function GET(request: NextRequest, context: RouteContext) {
 }
 
 async function updateSpeaker(request: NextRequest, id: string) {
-  await requireAdminPermission(request, 'events.update')
+  const actor = await requireAdminPermission(request, 'events.update')
   const data = await updateSpeakerInDb(id, await request.json())
   if (!data) return NextResponse.json({ ok: false, error: 'Narasumber tidak ditemukan' }, { status: 404 })
-  await recordAdminActivity(request, {
+  await recordAdminActivity(actor, request, {
     action: 'speaker.updated',
     entityType: 'speaker',
     entityId: data.id,
@@ -65,10 +65,10 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
   const { id } = await context.params
 
   try {
-    await requireAdminPermission(request, 'events.update')
+    const actor = await requireAdminPermission(request, 'events.update')
     const deleted = await deleteSpeakerFromDb(id)
     if (!deleted) return NextResponse.json({ ok: false, error: 'Narasumber tidak ditemukan' }, { status: 404 })
-    await recordAdminActivity(request, {
+    await recordAdminActivity(actor, request, {
       action: 'speaker.deleted',
       entityType: 'speaker',
       entityId: id,

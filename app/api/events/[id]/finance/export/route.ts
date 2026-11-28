@@ -1,38 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getEventFinance, toCsv } from '@/lib/server/finance'
+import { ApiEventError } from '@/lib/api-event/client'
+import { getEventFinanceFromApiEvent } from '@/lib/api-event/events'
 import { requireAdminPermission } from '@/lib/server/rbac'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-type RouteContext = {
-  params: Promise<{ id: string }>
-}
+type RouteContext = { params: Promise<{ id: string }> }
+const csvCell = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`
 
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
+    await requireAdminPermission(request, 'finance.read', { regionalScopedApi: true })
     const { id } = await context.params
-    const session = await requireAdminPermission(request, 'events.read')
-    const data = await getEventFinance(session, id)
-    const csv = toCsv(data.transactions.map((item) => ({
-      tanggal: item.transactionDate,
-      judul: item.title,
-      kategori: item.categoryName,
-      jenis: item.type,
-      nominal: item.amount,
-      status: item.status,
-      source: item.source,
-      paymentId: item.paymentId,
-      proofUrl: item.proofUrl,
-    })))
-    return new Response(csv, {
-      headers: {
-        'content-type': 'text/csv; charset=utf-8',
-        'content-disposition': `attachment; filename="keuangan-event-${id}.csv"`,
-      },
-    })
+    const data = await getEventFinanceFromApiEvent(id)
+    const header = ['tanggal', 'judul', 'kategori', 'jenis', 'nominal', 'status', 'source', 'paymentId', 'proofUrl']
+    const rows = data.transactions.map((item) => [item.transactionDate, item.title, item.categoryName, item.type, item.amount, item.status, item.source, item.paymentId, item.proofUrl])
+    const csv = [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n')
+    return new Response(csv, { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="keuangan-event-${id}.csv"` } })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Gagal export event'
-    return NextResponse.json({ ok: false, error: message }, { status: message === 'Unauthorized' ? 401 : 400 })
+    const status = error instanceof ApiEventError ? error.status : message === 'Unauthorized' ? 401 : message === 'Forbidden' ? 403 : 500
+    return NextResponse.json({ ok: false, error: message }, { status })
   }
 }

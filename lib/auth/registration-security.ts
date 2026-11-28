@@ -7,6 +7,11 @@
 
 import type { NextRequest } from 'next/server'
 
+export function isUserRegistrationOtpEnabled(): boolean {
+  return process.env.USER_REGISTER_OTP_ENABLED === 'true'
+    || process.env.NEXT_PUBLIC_USER_REGISTER_OTP_ENABLED === 'true'
+}
+
 interface RateLimitData {
   count: number
   expiresAt: number

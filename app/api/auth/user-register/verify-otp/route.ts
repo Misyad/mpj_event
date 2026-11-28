@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import {
   checkOtpVerifyRateLimit,
   getClientIp,
+  isUserRegistrationOtpEnabled,
   logSecurityEvent,
 } from '@/lib/auth/registration-security'
 import { verifyPendingRegistration } from '@/lib/server/public-user-registration'
+import { assertSameOriginMutation } from '@/lib/auth/same-origin'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -18,9 +20,13 @@ export const dynamic = 'force-dynamic'
  */
 
 export async function POST(request: NextRequest) {
-  const ipAddress = getClientIp(request)
-
   try {
+    assertSameOriginMutation(request)
+    if (!isUserRegistrationOtpEnabled()) {
+      return NextResponse.json({ ok: false, error: 'Not found' }, { status: 404 })
+    }
+
+    const ipAddress = getClientIp(request)
     const rawBody = await request.text()
     const body = rawBody ? JSON.parse(rawBody) : {}
 

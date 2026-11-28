@@ -1,5 +1,6 @@
 'use client'
 
+import { csrfFetch } from '@/lib/auth/csrf-client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -117,7 +118,7 @@ export default function MasterPesertaPage() {
     try {
       setIsLoading(true)
       setError('')
-      const response = await fetch('/api/admin/participants', { cache: 'no-store' })
+      const response = await csrfFetch('/api/admin/participants', { cache: 'no-store' })
       const payload = await response.json()
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'Gagal memuat data peserta')
       if (active) setParticipants(payload.data ?? [])
@@ -204,7 +205,7 @@ export default function MasterPesertaPage() {
     try {
       setIsSaving(true)
       setError('')
-      const response = await fetch(`/api/admin/participants/${editingParticipant.id}`, {
+      const response = await csrfFetch(`/api/admin/participants/${editingParticipant.id}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(form),

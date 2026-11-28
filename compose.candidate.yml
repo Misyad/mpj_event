@@ -1,0 +1,152 @@
+name: mpj-event-candidate
+
+services:
+  db:
+    image: mariadb:11.4
+    container_name: mpj-event-candidate-db
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - --port=${CANDIDATE_DB_PORT:-3308}
+      - --bind-address=127.0.0.1
+      - --skip-name-resolve
+    environment:
+      MARIADB_DATABASE: ${CANDIDATE_DB_NAME:?CANDIDATE_DB_NAME is required}
+      MARIADB_USER: ${CANDIDATE_DB_USER:?CANDIDATE_DB_USER is required}
+      MARIADB_PASSWORD: ${CANDIDATE_DB_PASSWORD:?CANDIDATE_DB_PASSWORD is required}
+      MARIADB_ROOT_PASSWORD: ${CANDIDATE_DB_ROOT_PASSWORD:?CANDIDATE_DB_ROOT_PASSWORD is required}
+    volumes:
+      - mpj-event-candidate-db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mariadb-admin ping --protocol=tcp -h 127.0.0.1 -P ${CANDIDATE_DB_PORT:-3308} -u root -p$$MARIADB_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    image: mpj-event-candidate-api:${CANDIDATE_TAG:?CANDIDATE_TAG is required}
+    build:
+      context: .
+      dockerfile: api-event/Dockerfile
+    container_name: mpj-event-candidate-api
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      APP_NAME: MPJ Event Candidate API
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_KEY: ${CANDIDATE_APP_KEY:?CANDIDATE_APP_KEY is required}
+      APP_URL: http://127.0.0.1:${CANDIDATE_API_PORT:-4024}
+      BIND_HOST: 0.0.0.0
+      PORT: ${CANDIDATE_API_PORT:-4024}
+      LOG_CHANNEL: stderr
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: ${CANDIDATE_DB_PORT:-3308}
+      DB_DATABASE: ${CANDIDATE_DB_NAME:?CANDIDATE_DB_NAME is required}
+      DB_USERNAME: ${CANDIDATE_DB_USER:?CANDIDATE_DB_USER is required}
+      DB_PASSWORD: ${CANDIDATE_DB_PASSWORD:?CANDIDATE_DB_PASSWORD is required}
+      FILESYSTEM_DISK: public
+      EVENT_API_TOKEN: ${EVENT_API_TOKEN:?EVENT_API_TOKEN is required}
+      EVENT_API_ACTOR_HMAC_SECRET: ${EVENT_API_ACTOR_HMAC_SECRET:?EVENT_API_ACTOR_HMAC_SECRET is required}
+      PAYMENKU_ENABLED: ${PAYMENKU_ENABLED:-false}
+      PAYMENKU_API_BASE_URL: ${PAYMENKU_API_BASE_URL:-}
+      PAYMENT_CREDENTIAL_ENCRYPTION_KEY: ${PAYMENT_CREDENTIAL_ENCRYPTION_KEY:-}
+      PAYMENKU_RETURN_URL: ${CANDIDATE_PUBLIC_APP_URL:?CANDIDATE_PUBLIC_APP_URL is required}/ticket
+    volumes:
+      - mpj-event-candidate-api-storage:/app/storage
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "php -r '$$c=@file_get_contents(\"http://127.0.0.1:${CANDIDATE_API_PORT:-4024}/readyz\"); if ($$c === false) exit(1);'"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  app:
+    image: mpj-event-candidate-app:${CANDIDATE_TAG:?CANDIDATE_TAG is required}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_APP_URL: ${CANDIDATE_PUBLIC_APP_URL:?CANDIDATE_PUBLIC_APP_URL is required}
+    container_name: mpj-event-candidate-app
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: ${CANDIDATE_APP_PORT:-3024}
+      NEXT_PUBLIC_APP_URL: ${CANDIDATE_PUBLIC_APP_URL:?CANDIDATE_PUBLIC_APP_URL is required}
+      AUTH_COOKIE_SECURE: "false"
+      AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:?AUTH_TOKEN_SECRET is required}
+      DB_HOST: 127.0.0.1
+      DB_PORT: ${CANDIDATE_DB_PORT:-3308}
+      DB_NAME: ${CANDIDATE_DB_NAME:?CANDIDATE_DB_NAME is required}
+      DB_USER: ${CANDIDATE_DB_USER:?CANDIDATE_DB_USER is required}
+      DB_PASSWORD: ${CANDIDATE_DB_PASSWORD:?CANDIDATE_DB_PASSWORD is required}
+      MPJ_EVENT_API_URL: http://127.0.0.1:${CANDIDATE_API_PORT:-4024}/api-event/v1
+      MPJ_EVENT_API_BASE_URL: http://127.0.0.1:${CANDIDATE_API_PORT:-4024}/api-event/v1
+      MPJ_EVENT_API_ADMIN_TOKEN: ${EVENT_API_TOKEN:?EVENT_API_TOKEN is required}
+      MPJ_EVENT_API_ACTOR_HMAC_SECRET: ${EVENT_API_ACTOR_HMAC_SECRET:?EVENT_API_ACTOR_HMAC_SECRET is required}
+      MPJ_API_BASE_URL: http://127.0.0.1:9
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e 'fetch(\"http://127.0.0.1:${CANDIDATE_APP_PORT:-3024}/api/health/db\").then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  scheduler:
+    image: mpj-event-candidate-api:${CANDIDATE_TAG:?CANDIDATE_TAG is required}
+    build:
+      context: .
+      dockerfile: api-event/Dockerfile
+    container_name: mpj-event-candidate-scheduler
+    restart: unless-stopped
+    network_mode: host
+    entrypoint: ["php", "artisan", "schedule:work"]
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_KEY: ${CANDIDATE_APP_KEY:?CANDIDATE_APP_KEY is required}
+      APP_URL: http://127.0.0.1:${CANDIDATE_API_PORT:-4024}
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: ${CANDIDATE_DB_PORT:-3308}
+      DB_DATABASE: ${CANDIDATE_DB_NAME:?CANDIDATE_DB_NAME is required}
+      DB_USERNAME: ${CANDIDATE_DB_USER:?CANDIDATE_DB_USER is required}
+      DB_PASSWORD: ${CANDIDATE_DB_PASSWORD:?CANDIDATE_DB_PASSWORD is required}
+      EVENT_API_TOKEN: ${EVENT_API_TOKEN:?EVENT_API_TOKEN is required}
+      EVENT_API_ACTOR_HMAC_SECRET: ${EVENT_API_ACTOR_HMAC_SECRET:?EVENT_API_ACTOR_HMAC_SECRET is required}
+      PAYMENKU_ENABLED: ${PAYMENKU_ENABLED:-false}
+      PAYMENKU_API_BASE_URL: ${PAYMENKU_API_BASE_URL:-}
+      PAYMENT_CREDENTIAL_ENCRYPTION_KEY: ${PAYMENT_CREDENTIAL_ENCRYPTION_KEY:-}
+      PAYMENKU_RETURN_URL: ${CANDIDATE_PUBLIC_APP_URL:?CANDIDATE_PUBLIC_APP_URL is required}/ticket
+    volumes:
+      - mpj-event-candidate-api-storage:/app/storage
+    depends_on:
+      api:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  mpj-event-candidate-db-data:
+    name: mpj-event-candidate-db-data
+  mpj-event-candidate-api-storage:
+    name: mpj-event-candidate-api-storage

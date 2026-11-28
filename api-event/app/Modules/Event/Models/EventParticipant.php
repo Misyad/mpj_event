@@ -2,6 +2,7 @@
 
 namespace App\Modules\Event\Models;
 
+use App\Modules\Event\Models\Concerns\HasRegionalActorScope;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class EventParticipant extends Model
 {
-    use HasUuids;
+    use HasRegionalActorScope, HasUuids;
 
     protected $table = 'event_participants';
     protected $keyType = 'string';

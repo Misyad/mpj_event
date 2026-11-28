@@ -1,5 +1,6 @@
 'use client'
 
+import { csrfFetch } from '@/lib/auth/csrf-client'
 import { use, useEffect, useState } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ArrowLeft, Award, Building2, Calendar, CheckCircle, CheckCircle2, CreditCard, Download, ExternalLink, Eye, FileText, History, Info, Loader2, MapPin, Pencil, Plus, QrCode, ScanLine, Trash2, Users, XCircle } from 'lucide-react'
@@ -131,9 +132,9 @@ export default function EventDetailClient({ params }: { params: Promise<{ id: st
         setIsLoading(true)
         setError('')
         const [response, logsResponse, staffResponse] = await Promise.all([
-          fetch(`/api/admin/events/${encodeURIComponent(id)}`, { cache: 'no-store' }),
-          fetch(`/api/admin/events/${encodeURIComponent(id)}/approval-logs`, { cache: 'no-store' }),
-          fetch(`/api/admin/events/${encodeURIComponent(id)}/staff`, { cache: 'no-store' }),
+          csrfFetch(`/api/admin/events/${encodeURIComponent(id)}`, { cache: 'no-store' }),
+          csrfFetch(`/api/admin/events/${encodeURIComponent(id)}/approval-logs`, { cache: 'no-store' }),
+          csrfFetch(`/api/admin/events/${encodeURIComponent(id)}/staff`, { cache: 'no-store' }),
         ])
         const [payload, logsPayload, staffPayload] = await Promise.all([response.json(), logsResponse.json(), staffResponse.json()])
         if (!response.ok || !payload.ok) throw new Error(payload.error || 'Gagal memuat detail event')
@@ -174,7 +175,7 @@ export default function EventDetailClient({ params }: { params: Promise<{ id: st
     try {
       setConfirmingId(participantId)
       setError('')
-      const response = await fetch(`/api/admin/events/${encodeURIComponent(id)}/participants/${encodeURIComponent(participantId)}/confirm`, {
+      const response = await csrfFetch(`/api/admin/events/${encodeURIComponent(id)}/participants/${encodeURIComponent(participantId)}/confirm`, {
         method: 'POST',
       })
       const payload = await response.json()
@@ -199,7 +200,7 @@ export default function EventDetailClient({ params }: { params: Promise<{ id: st
     try {
       setIsApproving(true)
       setError('')
-      const response = await fetch(`/api/admin/events/${encodeURIComponent(event.id)}`, {
+      const response = await csrfFetch(`/api/admin/events/${encodeURIComponent(event.id)}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ status, approvalReason }),
@@ -208,7 +209,7 @@ export default function EventDetailClient({ params }: { params: Promise<{ id: st
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'Gagal mengubah status event')
 
       setEvent(normalizeEvent(payload.data))
-      const logsResponse = await fetch(`/api/admin/events/${encodeURIComponent(event.id)}/approval-logs`, { cache: 'no-store' })
+      const logsResponse = await csrfFetch(`/api/admin/events/${encodeURIComponent(event.id)}/approval-logs`, { cache: 'no-store' })
       const logsPayload = await logsResponse.json()
       if (logsResponse.ok && logsPayload.ok) setApprovalLogs(logsPayload.data ?? [])
       setApprovalTarget(null)
@@ -246,7 +247,7 @@ export default function EventDetailClient({ params }: { params: Promise<{ id: st
       const endpoint = staffForm.id
         ? `/api/admin/events/${encodeURIComponent(id)}/staff/${encodeURIComponent(staffForm.id)}`
         : `/api/admin/events/${encodeURIComponent(id)}/staff`
-      const response = await fetch(endpoint, {
+      const response = await csrfFetch(endpoint, {
         method: staffForm.id ? 'PATCH' : 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(staffForm),
@@ -268,7 +269,7 @@ export default function EventDetailClient({ params }: { params: Promise<{ id: st
     try {
       setStaffDeletingId(staffId)
       setError('')
-      const response = await fetch(`/api/admin/events/${encodeURIComponent(id)}/staff/${encodeURIComponent(staffId)}`, { method: 'DELETE' })
+      const response = await csrfFetch(`/api/admin/events/${encodeURIComponent(id)}/staff/${encodeURIComponent(staffId)}`, { method: 'DELETE' })
       const payload = await response.json()
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'Gagal menghapus panitia')
       setStaff((current) => current.filter((item) => item.id !== staffId))
@@ -350,7 +351,7 @@ export default function EventDetailClient({ params }: { params: Promise<{ id: st
               <p className="text-xs text-gray-400 mb-1 font-semibold uppercase tracking-wider">Deskripsi</p>
               <p className="text-sm text-gray-600 leading-relaxed">{event.description}</p>
             </div>
-            {event.is_paid && (
+            {event.is_paid && event.bank_account && (
               <div className="bg-gray-50 rounded-xl p-4">
                 <p className="text-xs text-gray-400 mb-1 font-semibold uppercase tracking-wider">Rekening Tujuan</p>
                 <p className="text-sm font-bold text-[#1B4332]">{event.bank_account.bank_name} — {event.bank_account.account_number}</p>

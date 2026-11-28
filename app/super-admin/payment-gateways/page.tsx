@@ -1,16 +1,10 @@
 import { AdminPusatPaymentGatewayCredentials } from '@/components/payment/PaymentGatewayCredentials'
-import {
-  getPusatGatewayCredentialSummary,
-  listRegionalCredentialStatuses,
-} from '@/lib/server/payment-gateway-credentials'
+import { getPaymentGatewayCredentialWithApiEvent } from '@/lib/api-event/events'
 
 export const dynamic = 'force-dynamic'
 
 export default async function PaymentGatewaysPage() {
-  const [credential, regionalStatuses] = await Promise.all([
-    getPusatGatewayCredentialSummary(),
-    listRegionalCredentialStatuses(),
-  ])
+  const { credential, regionalStatuses } = await getPaymentGatewayCredentialWithApiEvent()
 
   return (
     <main className="min-h-screen p-4 md:p-6">

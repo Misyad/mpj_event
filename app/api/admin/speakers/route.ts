@@ -23,9 +23,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    await requireAdminPermission(request, 'events.create')
+    const actor = await requireAdminPermission(request, 'events.create')
     const data = await createSpeakerInDb(await request.json())
-    await recordAdminActivity(request, {
+    await recordAdminActivity(actor, request, {
       action: 'speaker.created',
       entityType: 'speaker',
       entityId: data.id,

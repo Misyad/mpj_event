@@ -1,5 +1,6 @@
 'use client'
 
+import { csrfFetch } from '@/lib/auth/csrf-client'
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -95,7 +96,7 @@ export function UserRegisterFlow({ nextPath }: { nextPath?: string }) {
       if (mode === 'submit') setIsRequestingOtp(true)
 
       try {
-        const response = await fetch('/api/auth/user-register', {
+        const response = await csrfFetch('/api/auth/user-register', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(requestPayload),
@@ -120,7 +121,7 @@ export function UserRegisterFlow({ nextPath }: { nextPath?: string }) {
     if (mode === 'resend') setIsResendingOtp(true)
 
     try {
-      const response = await fetch('/api/auth/user-register/request-otp', {
+      const response = await csrfFetch('/api/auth/user-register/request-otp', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(requestPayload),
@@ -150,7 +151,7 @@ export function UserRegisterFlow({ nextPath }: { nextPath?: string }) {
     setIsVerifyingOtp(true)
 
     try {
-      const response = await fetch('/api/auth/user-register/verify-otp', {
+      const response = await csrfFetch('/api/auth/user-register/verify-otp', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({

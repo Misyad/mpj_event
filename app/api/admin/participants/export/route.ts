@@ -1,24 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { AUTH_ROLES } from '@/lib/auth/roles'
-import { getAdminParticipantsFromDb } from '@/lib/server/events'
+import { ApiEventError } from '@/lib/api-event/client'
+import { getAdminParticipantsFromApiEvent } from '@/lib/api-event/events'
 import { requireAdminPermission } from '@/lib/server/rbac'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 function csvCell(value: unknown) {
-  const text = String(value ?? '')
-  return `"${text.replace(/"/g, '""')}"`
+  return `"${String(value ?? '').replace(/"/g, '""')}"`
 }
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await requireAdminPermission(request, 'participants.read')
-    const participants = await getAdminParticipantsFromDb(
-      session.role === AUTH_ROLES.regionalAdmin
-        ? { scope: 'regional', regionId: session.regionalId }
-        : {},
-    )
+    await requireAdminPermission(request, 'participants.read', { regionalScopedApi: true })
+    const participants = await getAdminParticipantsFromApiEvent()
     const rows = participants.map((participant) => [
       participant.id,
       participant.event?.title ?? participant.event_id,
@@ -44,7 +39,7 @@ export async function GET(request: NextRequest) {
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Gagal export peserta'
-    const status = message === 'Unauthorized' ? 401 : message === 'Forbidden' ? 403 : 400
+    const status = error instanceof ApiEventError ? error.status : message === 'Unauthorized' ? 401 : message === 'Forbidden' ? 403 : 400
     return NextResponse.json({ ok: false, error: message }, { status })
   }
 }

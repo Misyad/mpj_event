@@ -1,5 +1,6 @@
 'use client'
 
+import { csrfFetch } from '@/lib/auth/csrf-client'
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import {
@@ -61,7 +62,7 @@ import {
   getAdminEventsAction,
   updateAdminEventAction,
 } from '@/lib/api-event/actions'
-import type { CertificateReusableTemplate, CertificateStatus, CertificateTemplateFieldKey, CertificateTemplateLayout, Event, EventCategory, EventCertificateRecord, EventStatus, Speaker } from '@/types'
+import type { CertificateReusableTemplate, CertificateStatus, CertificateTemplateFieldKey, CertificateTemplateLayout, Event, EventCategory, EventCertificateRecord, EventPaymentMethod, EventStatus, Speaker } from '@/types'
 
 type ApprovalLog = {
   action: string
@@ -95,12 +96,15 @@ type EventForm = {
   description: string
   isOpenForPublic: boolean
   isPaid: boolean
+  paymentMethod: EventPaymentMethod
   priceNiam: string
   pricePublic: string
   maxParticipants: string
   bankName: string
   bankNumber: string
   bankAccountName: string
+  paymenkuChannelCode: string
+  paymenkuChannelName: string
   speakerId: string | null
 }
 
@@ -149,12 +153,15 @@ const EMPTY_FORM: EventForm = {
   description: '',
   isOpenForPublic: true,
   isPaid: false,
+  paymentMethod: 'manual',
   priceNiam: '0',
   pricePublic: '0',
   maxParticipants: '',
   bankName: '',
   bankNumber: '',
   bankAccountName: '',
+  paymenkuChannelCode: '',
+  paymenkuChannelName: '',
   speakerId: null,
 }
 
@@ -315,6 +322,7 @@ function getLockedPricingForm(event: Event) {
 
 function buildForm(event: Event): EventForm {
   const eventExtra = getEventExtra(event)
+  const gatewayConfig = event.gateway_config ?? event.gatewayConfig
   const dateParts = getEventDateParts(eventExtra.event_date ?? eventExtra.eventDate ?? event.start_date ?? event.dateStart)
   const registrationClose = eventExtra.registration_close ?? eventExtra.registrationClose ?? eventExtra.registration_deadline ?? eventExtra.registrationDeadline
   const duration = getDurationFormValue(eventExtra.duration ?? eventExtra.duration_days ?? eventExtra.durationDays)
@@ -337,12 +345,15 @@ function buildForm(event: Event): EventForm {
     description: event.description,
     isOpenForPublic: Boolean(event.is_open_for_public ?? event.allowPublic),
     isPaid: Boolean(event.is_paid ?? event.isPaidEvent),
+    paymentMethod: event.payment_method ?? event.paymentMethod ?? 'manual',
     priceNiam: String(event.price_niam ?? event.priceNiam ?? 0),
     pricePublic: String(event.price_public ?? event.priceUmum ?? 0),
     maxParticipants: event.max_participants || event.quota ? String(event.max_participants ?? event.quota) : '',
     bankName: event.bank_account?.bank_name ?? '',
     bankNumber: event.bank_account?.account_number ?? '',
     bankAccountName: event.bank_account?.account_name ?? '',
+    paymenkuChannelCode: gatewayConfig?.channel_code ?? gatewayConfig?.channelCode ?? '',
+    paymenkuChannelName: gatewayConfig?.channel_name ?? gatewayConfig?.channelName ?? '',
     speakerId: event.speaker_id ?? null,
   }
 }
@@ -363,6 +374,13 @@ function payloadFromForm(form: EventForm, mode: EventManagementClientProps['mode
   const startDate = toEventDateTimeIso(eventDate, eventTime)
   const registrationDeadline = form.registrationClose ? toEventDateEndIso(form.registrationClose) : null
   const slug = form.title.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+  const paymentMethod = form.isPaid ? form.paymentMethod : 'manual'
+  if (paymentMethod === 'manual' && form.isPaid && (!form.bankName.trim() || !form.bankNumber.trim() || !form.bankAccountName.trim())) {
+    throw new Error('Rekening transfer wajib diisi lengkap untuk event berbayar manual')
+  }
+  if (paymentMethod === 'gateway' && !form.paymenkuChannelCode.trim()) {
+    throw new Error('Channel Paymenku event belum dikonfigurasi')
+  }
   return {
     title: form.title,
     slug,
@@ -393,19 +411,29 @@ function payloadFromForm(form: EventForm, mode: EventManagementClientProps['mode
     allowPublic: form.isOpenForPublic,
     is_paid: form.isPaid,
     isPaidEvent: form.isPaid,
-    payment_method: 'manual',
-    paymentMethod: 'manual',
+    payment_method: paymentMethod,
+    paymentMethod,
+    gateway_provider: paymentMethod === 'gateway' ? 'paymenku' : null,
+    gatewayProvider: paymentMethod === 'gateway' ? 'paymenku' : null,
+    gateway_config: paymentMethod === 'gateway' ? {
+      channel_code: form.paymenkuChannelCode,
+      channel_name: form.paymenkuChannelName,
+    } : null,
+    gatewayConfig: paymentMethod === 'gateway' ? {
+      channelCode: form.paymenkuChannelCode,
+      channelName: form.paymenkuChannelName,
+    } : null,
     price_niam: Number(form.priceNiam || 0),
     priceNiam: Number(form.priceNiam || 0),
     price_public: Number(form.pricePublic || 0),
     priceUmum: Number(form.pricePublic || 0),
     max_participants: form.maxParticipants ? Number(form.maxParticipants) : null,
     quota: form.maxParticipants ? Number(form.maxParticipants) : null,
-    bank_account: {
-      bank_name: form.bankName,
-      account_number: form.bankNumber,
-      account_name: form.bankAccountName,
-    },
+    bank_account: paymentMethod === 'manual' ? {
+      bank_name: form.bankName.trim(),
+      account_number: form.bankNumber.trim(),
+      account_name: form.bankAccountName.trim(),
+    } : null,
     speaker_id: form.speakerId,
   }
 }
@@ -413,7 +441,7 @@ function payloadFromForm(form: EventForm, mode: EventManagementClientProps['mode
 async function uploadPoster(file: File) {
   const body = new FormData()
   body.append('file', file)
-  const response = await fetch('/api/admin/uploads/poster', {
+  const response = await csrfFetch('/api/admin/uploads/poster', {
     method: 'POST',
     body,
   })
@@ -462,8 +490,8 @@ export function EventManagementClient({ mode, title, subtitle, scopeLabel, creat
         setIsLoading(true)
         setError('')
         const [eventsResult, speakersResponse] = await Promise.all([
-          isAdminPusat ? getAdminEventsAction() : fetch('/api/admin/events', { cache: 'no-store' }),
-          fetch('/api/admin/speakers', { cache: 'no-store' }),
+          isAdminPusat ? getAdminEventsAction() : csrfFetch('/api/admin/events', { cache: 'no-store' }),
+          csrfFetch('/api/admin/speakers', { cache: 'no-store' }),
         ])
         const [eventsPayload, speakersPayload] = await Promise.all([
           eventsResult instanceof Response ? eventsResult.json() : Promise.resolve(eventsResult),
@@ -481,7 +509,7 @@ export function EventManagementClient({ mode, title, subtitle, scopeLabel, creat
         setSpeakers(speakersPayload.data)
         const logEntries = await Promise.all(
           normalizedEvents.map(async (event) => {
-            const response = await fetch(`/api/admin/events/${event.id}/approval-logs`, { cache: 'no-store' })
+            const response = await csrfFetch(`/api/admin/events/${event.id}/approval-logs`, { cache: 'no-store' })
             if (!response.ok) return [event.id, []] as const
             const payload = await response.json()
             return [event.id, payload.ok ? payload.data ?? [] : []] as const
@@ -557,7 +585,7 @@ export function EventManagementClient({ mode, title, subtitle, scopeLabel, creat
         if (!result.ok) throw new Error(result.error || 'Gagal mengubah status event')
         updated = normalizeEvent(result.data)
       } else {
-        const response = await fetch(`/api/admin/events/${eventId}`, {
+        const response = await csrfFetch(`/api/admin/events/${eventId}`, {
           method: 'PATCH',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ status, approvalReason: reason }),
@@ -568,7 +596,7 @@ export function EventManagementClient({ mode, title, subtitle, scopeLabel, creat
       }
       setEvents((current) => current.map((event) => (event.id === eventId ? updated : event)))
       if (status === 'published' || status === 'rejected') {
-        const logsResponse = await fetch(`/api/admin/events/${eventId}/approval-logs`, { cache: 'no-store' })
+        const logsResponse = await csrfFetch(`/api/admin/events/${eventId}/approval-logs`, { cache: 'no-store' })
         const logsPayload = await logsResponse.json()
         if (logsResponse.ok && logsPayload.ok) setApprovalLogs((current) => ({ ...current, [eventId]: logsPayload.data ?? [] }))
       }
@@ -632,7 +660,7 @@ export function EventManagementClient({ mode, title, subtitle, scopeLabel, creat
         updated = normalizeEvent(result.data)
       } else {
         const endpoint = editingEvent ? `/api/regional/events/${editingEvent.id}` : '/api/regional/events'
-        const response = await fetch(endpoint, {
+        const response = await csrfFetch(endpoint, {
           method: editingEvent ? 'PATCH' : 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(eventPayload),
@@ -657,7 +685,7 @@ export function EventManagementClient({ mode, title, subtitle, scopeLabel, creat
   async function runRegionalAction(event: Event, action: 'submit' | 'archive') {
     try {
       setError('')
-      const response = await fetch(`/api/regional/events/${event.id}/${action}`, { method: 'POST' })
+      const response = await csrfFetch(`/api/regional/events/${event.id}/${action}`, { method: 'POST' })
       const payload = await response.json()
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'Aksi event gagal')
       const updated = normalizeEvent(payload.data)
@@ -689,7 +717,7 @@ export function EventManagementClient({ mode, title, subtitle, scopeLabel, creat
     try {
       setIsCertificateLoading(true)
       setError('')
-      const response = await fetch(`/api/admin/events/${encodeURIComponent(event.id)}/certificates`, { cache: 'no-store' })
+      const response = await csrfFetch(`/api/admin/events/${encodeURIComponent(event.id)}/certificates`, { cache: 'no-store' })
       const payload = await response.json()
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'Gagal memuat pengaturan sertifikat')
       applyCertificateSummary(payload.data)
@@ -707,7 +735,7 @@ export function EventManagementClient({ mode, title, subtitle, scopeLabel, creat
     try {
       setIsCertificateSaving(true)
       setError('')
-      const response = await fetch(`/api/admin/events/${encodeURIComponent(certificateEvent.id)}/certificates`, {
+      const response = await csrfFetch(`/api/admin/events/${encodeURIComponent(certificateEvent.id)}/certificates`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -739,7 +767,7 @@ export function EventManagementClient({ mode, title, subtitle, scopeLabel, creat
       const formData = new FormData()
       formData.set('file', file)
       formData.set('eventId', certificateEvent.id)
-      const response = await fetch('/api/admin/uploads/certificate-template', {
+      const response = await csrfFetch('/api/admin/uploads/certificate-template', {
         method: 'POST',
         body: formData,
       })
@@ -762,7 +790,7 @@ export function EventManagementClient({ mode, title, subtitle, scopeLabel, creat
     try {
       setIsGeneratingCertificates(true)
       setError('')
-      const response = await fetch(`/api/admin/events/${encodeURIComponent(certificateEvent.id)}/certificates`, { method: 'POST' })
+      const response = await csrfFetch(`/api/admin/events/${encodeURIComponent(certificateEvent.id)}/certificates`, { method: 'POST' })
       const payload = await response.json()
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'Gagal generate sertifikat')
       applyCertificateSummary(payload.data)
@@ -784,7 +812,7 @@ export function EventManagementClient({ mode, title, subtitle, scopeLabel, creat
     try {
       setCertificateStatusUpdatingId(certificate.id)
       setError('')
-      const response = await fetch(`/api/admin/events/${encodeURIComponent(certificateEvent.id)}/certificates/${encodeURIComponent(certificate.id)}`, {
+      const response = await csrfFetch(`/api/admin/events/${encodeURIComponent(certificateEvent.id)}/certificates/${encodeURIComponent(certificate.id)}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ status, reason: reason?.trim() || null }),
@@ -1479,19 +1507,35 @@ export function EventManagementClient({ mode, title, subtitle, scopeLabel, creat
                 </label>
               </div>
               {form.isPaid ? (
-                <div className="grid gap-3 rounded-2xl border border-gray-100 bg-white/80 p-4 shadow-sm md:col-span-2 sm:grid-cols-3">
+                <div className="space-y-3 rounded-2xl border border-gray-100 bg-white/80 p-4 shadow-sm md:col-span-2">
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-gray-600">Bank</Label>
-                    <Input value={form.bankName} onChange={(event) => setForm((current) => current ? { ...current, bankName: event.target.value } : current)} className="h-11 rounded-2xl border-gray-200 bg-white/90 focus-visible:ring-emerald-500" placeholder="BCA" />
+                    <Label className="text-xs font-semibold text-gray-600">Metode Pembayaran</Label>
+                    <Select value={form.paymentMethod} onValueChange={(value) => setForm((current) => current ? { ...current, paymentMethod: value as EventPaymentMethod } : current)}>
+                      <SelectTrigger className="h-11 border-gray-200 bg-white"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="manual">Transfer manual</SelectItem>
+                        <SelectItem value="gateway" disabled={!editingEvent || (editingEvent.payment_method ?? editingEvent.paymentMethod) !== 'gateway'}>Paymenku</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-gray-600">Nomor Rekening</Label>
-                    <Input value={form.bankNumber} onChange={(event) => setForm((current) => current ? { ...current, bankNumber: event.target.value } : current)} className="h-11 rounded-2xl border-gray-200 bg-white/90 focus-visible:ring-emerald-500" placeholder="1234567890" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-gray-600">Atas Nama</Label>
-                    <Input value={form.bankAccountName} onChange={(event) => setForm((current) => current ? { ...current, bankAccountName: event.target.value } : current)} className="h-11 rounded-2xl border-gray-200 bg-white/90 focus-visible:ring-emerald-500" placeholder="MPJ Indonesia" />
-                  </div>
+                  {form.paymentMethod === 'manual' ? (
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-semibold text-gray-600">Bank</Label>
+                        <Input value={form.bankName} onChange={(event) => setForm((current) => current ? { ...current, bankName: event.target.value } : current)} className="h-11 border-gray-200 bg-white focus-visible:ring-emerald-500" placeholder="Nama bank" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-semibold text-gray-600">Nomor Rekening</Label>
+                        <Input value={form.bankNumber} onChange={(event) => setForm((current) => current ? { ...current, bankNumber: event.target.value } : current)} className="h-11 border-gray-200 bg-white focus-visible:ring-emerald-500" placeholder="Nomor rekening" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-semibold text-gray-600">Atas Nama</Label>
+                        <Input value={form.bankAccountName} onChange={(event) => setForm((current) => current ? { ...current, bankAccountName: event.target.value } : current)} className="h-11 border-gray-200 bg-white focus-visible:ring-emerald-500" placeholder="Nama pemilik rekening" />
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-gray-600">Pembayaran diproses melalui Paymenku; rekening transfer manual tidak diperlukan.</p>
+                  )}
                 </div>
               ) : null}
             </div>

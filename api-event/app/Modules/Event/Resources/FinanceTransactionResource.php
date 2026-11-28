@@ -14,6 +14,8 @@ class FinanceTransactionResource extends JsonResource
             'event_id' => $this->event_id,
             'type' => $this->type,
             'source' => $this->source,
+            'category_id' => $this->category_id,
+            'category_name' => $this->whenLoaded('category', fn () => $this->category?->name),
             'title' => $this->title,
             'description' => $this->description,
             'amount' => (int) $this->amount,
@@ -21,6 +23,7 @@ class FinanceTransactionResource extends JsonResource
             'transaction_date' => optional($this->transaction_date)->toISOString(),
             'participant_id' => $this->participant_id,
             'payment_id' => $this->payment_id,
+            'proof_path' => $this->proof_path,
             'created_at' => optional($this->created_at)->toISOString(),
         ];
     }

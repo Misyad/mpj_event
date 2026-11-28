@@ -16,7 +16,7 @@ export const dummyEvents: Event[] = [
     price_niam: 25000,
     price_public: 100000,
     status: 'published',
-    bank_account: { bank_name: 'BCA', account_number: '1234567890', account_name: 'MPJ Indonesia' },
+    bank_account: null,
     max_participants: 50,
     current_participants: 42,
     status_pendaftaran: 'open',
@@ -64,11 +64,7 @@ export const dummyEvents: Event[] = [
     price_niam: 0,
     price_public: 0,
     status: 'published',
-    bank_account: {
-      bank_name: 'BNI',
-      account_number: '0987654321',
-      account_name: 'MPJ Pusat',
-    },
+    bank_account: null,
   },
   {
     id: '3',
@@ -85,11 +81,7 @@ export const dummyEvents: Event[] = [
     price_niam: 0,
     price_public: 0,
     status: 'completed',
-    bank_account: {
-      bank_name: 'BCA',
-      account_number: '1122334455',
-      account_name: 'MPJ Jabar',
-    },
+    bank_account: null,
   },
   {
     id: '4',
@@ -106,7 +98,7 @@ export const dummyEvents: Event[] = [
     price_niam: 50000,
     price_public: 150000,
     status: 'published',
-    bank_account: { bank_name: 'Mandiri', account_number: '5566778899', account_name: 'MPJ Jawa Timur' },
+    bank_account: null,
     max_participants: 30,
     current_participants: 29,
     status_pendaftaran: 'open',
@@ -128,11 +120,7 @@ export const dummyEvents: Event[] = [
     price_niam: 0,
     price_public: 75000,
     status: 'pending',
-    bank_account: {
-      bank_name: 'BSI',
-      account_number: '7788990011',
-      account_name: 'MPJ DIY',
-    },
+    bank_account: null,
   },
   {
     id: '6',
@@ -149,11 +137,7 @@ export const dummyEvents: Event[] = [
     price_niam: 0,
     price_public: 0,
     status: 'pending',
-    bank_account: {
-      bank_name: 'BCA',
-      account_number: '9900112233',
-      account_name: 'MPJ Pusat',
-    },
+    bank_account: null,
   },
   {
     id: '7',
@@ -170,11 +154,7 @@ export const dummyEvents: Event[] = [
     price_niam: 30000,
     price_public: 120000,
     status: 'completed',
-    bank_account: {
-      bank_name: 'BNI',
-      account_number: '3344556677',
-      account_name: 'MPJ Jawa Timur',
-    },
+    bank_account: null,
   },
 ]
 

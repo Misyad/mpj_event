@@ -3,8 +3,6 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 import { DEFAULT_CERTIFICATE_LAYOUT, normalizeCertificateLayout } from '@/components/certificates/certificate-template-layout'
 import type { BankAccount, CertificateReusableTemplate, CertificateStatus, CertificateTemplateLayout, CustomField, Event, EventCategory, EventCertificateRecord, EventClass, EventPaymentMethod, EventScope, GatewayProvider, LocationType, Participant, PaymentRecord, RegistrationStatus, StaffMember } from '@/types'
 import { withDb } from '@/lib/server/db'
-import { createPaymenkuTransaction, normalizePaymenkuStatus, type PaymenkuWebhookPayload } from '@/lib/server/paymenku'
-import { getGatewayCredentialForEvent } from '@/lib/server/payment-gateway-credentials'
 import { renderCertificatePdf } from '@/lib/server/certificate-renderer'
 import { getStorageAdapter, sanitizePublicUploadUrl } from '@/lib/server/storage'
 import { normalizeEventPosterUrl } from '@/lib/event-poster'
@@ -17,11 +15,6 @@ import {
 } from '@/lib/event-status'
 import { getEventDateInputParts } from '@/utils/dateFormatter'
 
-const DEFAULT_BANK_ACCOUNT = {
-  bank_name: 'BCA',
-  account_number: '1234567890',
-  account_name: 'MPJ Indonesia',
-}
 
 type EventRow = RowDataPacket & {
   id: string
@@ -398,17 +391,15 @@ function stringifyGatewayConfig(value: unknown) {
   return normalized ? JSON.stringify(normalized) : null
 }
 
-function normalizeBankAccount(value: unknown): BankAccount {
+function normalizeBankAccount(value: unknown): BankAccount | null {
   const parsed = parseJson<Partial<BankAccount>>(value) ?? {}
   const bankName = getString(parsed.bank_name)
   const accountNumber = getString(parsed.account_number)
   const accountName = getString(parsed.account_name)
 
-  return {
-    bank_name: bankName || DEFAULT_BANK_ACCOUNT.bank_name,
-    account_number: accountNumber || DEFAULT_BANK_ACCOUNT.account_number,
-    account_name: accountName || DEFAULT_BANK_ACCOUNT.account_name,
-  }
+  if (!bankName || !accountNumber || !accountName) return null
+
+  return { bank_name: bankName, account_number: accountNumber, account_name: accountName }
 }
 
 function stringifyBankAccount(value: unknown) {
@@ -2754,6 +2745,9 @@ async function createPaymentCoreRequest(
   if (paymentMethod === 'gateway' && !channelCode) {
     throw new Error('Channel Paymenku belum dipilih untuk event ini')
   }
+  if (paymentMethod === 'gateway') {
+    throw new Error('Transaksi Paymenku wajib dibuat melalui Laravel api-event')
+  }
 
   const paymentRequest: PaymentCoreRequest = {
     paymentId,
@@ -2763,28 +2757,10 @@ async function createPaymentCoreRequest(
     amountSnapshot: amount,
     paymentMethod,
     paymentChannel: channelCode,
-    gatewayProvider: paymentMethod === 'gateway' ? 'paymenku' : null,
+    gatewayProvider: null,
     status: 'waiting_payment',
   }
 
-  if (paymentMethod === 'gateway') {
-    const credential = await getGatewayCredentialForEvent(event as Event)
-    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || '').replace(/\/+$/, '')
-    const payment = await createPaymenkuTransaction({
-      referenceId: paymentId,
-      amount,
-      customerName: options.customerName || 'Peserta MPJ',
-      customerEmail: options.customerEmail || 'no-reply@mpj-event.local',
-      customerPhone: options.customerPhone,
-      channelCode,
-      returnUrl: appUrl ? `${appUrl}/ticket?paymentId=${encodeURIComponent(paymentId)}` : `${process.env.NEXT_PUBLIC_MPJ_EVENT_URL || ''}/ticket?paymentId=${encodeURIComponent(paymentId)}`,
-    }, credential)
-
-    paymentRequest.externalRef = payment.trxId
-    paymentRequest.checkoutUrl = payment.payUrl
-    paymentRequest.paymentInfo = payment.paymentInfo
-    paymentRequest.status = normalizePaymenkuStatus(payment.status) as PaymentCoreStatus
-  }
 
   await connection.query<ResultSetHeader>(
     `
@@ -3209,92 +3185,4 @@ export async function confirmParticipantFromPayment(payload: {
   })
 }
 
-export async function applyPaymenkuPaymentUpdate(payload: PaymenkuWebhookPayload) {
-  const paymentId = getString(payload.reference_id)
-  const externalRef = getString(payload.trx_id)
-  if (!paymentId && !externalRef) throw new Error('reference_id atau trx_id wajib diisi')
 
-  const normalizedStatus = normalizePaymenkuStatus(payload.status) as PaymentCoreStatus
-  const verified = normalizedStatus === 'verified'
-  const paidAt = toNullableDate(payload.paid_at)
-
-  return withDb(async (db) => {
-    const connection = await db.getConnection()
-
-    try {
-      await ensureEventV4Schema(connection)
-      await connection.beginTransaction()
-
-      const [paymentRows] = await connection.query<RowDataPacket[]>(
-        `
-          SELECT id, source_id
-          FROM mpj_payment_core_payments
-          WHERE (:paymentId <> '' AND id = :paymentId)
-            OR (:externalRef <> '' AND external_ref = :externalRef)
-          LIMIT 1
-          FOR UPDATE
-        `,
-        { paymentId, externalRef },
-      )
-      const paymentRow = paymentRows[0]
-      if (!paymentRow) throw new Error('Payment Core record tidak ditemukan')
-
-      await connection.query<ResultSetHeader>(
-        `
-          UPDATE mpj_payment_core_payments
-          SET
-            external_ref = COALESCE(NULLIF(:externalRef, ''), external_ref),
-            external_status = :externalStatus,
-            status = :status,
-            paid_at = CASE WHEN :verified = 1 THEN COALESCE(:paidAt, paid_at, NOW()) ELSE paid_at END,
-            verified_at = CASE WHEN :verified = 1 THEN COALESCE(verified_at, NOW()) ELSE verified_at END,
-            payment_info = CAST(:paymentInfo AS JSON)
-          WHERE id = :paymentId
-        `,
-        {
-          paymentId: paymentRow.id,
-          externalRef,
-          externalStatus: payload.status ?? null,
-          status: normalizedStatus,
-          verified: verified ? 1 : 0,
-          paidAt,
-          paymentInfo: JSON.stringify(payload),
-        },
-      )
-
-      await appendPaymentCoreAudit(connection, String(paymentRow.id), 'paymenku_webhook_received', {
-        event: payload.event,
-        status: payload.status,
-        normalizedStatus,
-        trxId: externalRef,
-      })
-
-      if (verified) {
-        await connection.query<ResultSetHeader>(
-          `
-            UPDATE mpj_event_participants
-            SET status = 'confirmed', attendance_status = 'Confirmed', payment_status = 'Paid', payment_id = :paymentId
-            WHERE id = :participantId
-          `,
-          { participantId: paymentRow.source_id, paymentId: paymentRow.id },
-        )
-        const { syncPaymentFinanceTransaction } = await import('@/lib/server/finance')
-        await syncPaymentFinanceTransaction(connection, String(paymentRow.id))
-      }
-
-      const [rows] = await connection.query<ParticipantRow[]>(
-        'SELECT * FROM mpj_event_participants WHERE id = :participantId LIMIT 1',
-        { participantId: paymentRow.source_id },
-      )
-      if (!rows[0]) throw new Error('Participant tidak ditemukan')
-
-      await connection.commit()
-      return mapParticipant(rows[0])
-    } catch (error) {
-      await connection.rollback()
-      throw error
-    } finally {
-      connection.release()
-    }
-  })
-}

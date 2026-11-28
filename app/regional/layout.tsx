@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import type { ReactNode } from 'react'
 import { BarChart3, CalendarDays, Database, LayoutDashboard, ReceiptText, UserCheck, WalletCards } from 'lucide-react'
 import { BrandMark } from '@/components/BrandMark'
@@ -22,7 +23,8 @@ const financeItems: Array<{ href: string; label: string; icon: typeof LayoutDash
 
 export default async function RegionalLayout({ children }: { children: ReactNode }) {
   const session = await getCurrentAdminSession(AUTH_ROLES.regionalAdmin)
-  const permissions = session?.permissions ?? []
+  if (!session?.regionalId) redirect('/auth/regional-admin-login?next=%2Fregional')
+  const permissions = session.permissions
   const visibleItems = menuItems.filter((item) => !item.permission || hasPermission(permissions, item.permission))
   const visibleFinanceItems = financeItems.filter((item) => !item.permission || hasPermission(permissions, item.permission))
 

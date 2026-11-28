@@ -8,19 +8,6 @@ return new class extends Migration
 {
     public function up(): void
     {
-        if (!Schema::hasTable('admin_users')) {
-            Schema::create('admin_users', function (Blueprint $table) {
-                $table->char('id', 36)->primary();
-                $table->string('full_name');
-                $table->string('email')->unique();
-                $table->string('password_hash')->nullable();
-                $table->enum('role', ['super_admin', 'admin_event', 'finance', 'scanner'])->default('admin_event');
-                $table->boolean('is_active')->default(true);
-                $table->timestamps();
-                $table->index('role');
-            });
-        }
-
         if (!Schema::hasTable('speakers')) {
             Schema::create('speakers', function (Blueprint $table) {
                 $table->char('id', 36)->primary();
@@ -78,7 +65,7 @@ return new class extends Migration
                 $table->timestamps();
                 $table->foreign('bank_account_id')->references('id')->on('bank_accounts')->nullOnDelete();
                 $table->foreign('speaker_id')->references('id')->on('speakers')->nullOnDelete();
-                $table->foreign('created_by')->references('id')->on('admin_users')->nullOnDelete();
+                $table->foreign('created_by')->references('id')->on('users')->nullOnDelete();
                 $table->index('status');
                 $table->index('start_date');
                 $table->index('status_pendaftaran');
@@ -146,7 +133,7 @@ return new class extends Migration
                 $table->text('rejection_reason')->nullable();
                 $table->timestamps();
                 $table->foreign('participant_id')->references('id')->on('event_participants')->cascadeOnDelete();
-                $table->foreign('verified_by')->references('id')->on('admin_users')->nullOnDelete();
+                $table->foreign('verified_by')->references('id')->on('users')->nullOnDelete();
                 $table->index('status');
             });
         }
@@ -177,6 +164,6 @@ return new class extends Migration
         Schema::dropIfExists('events');
         Schema::dropIfExists('bank_accounts');
         Schema::dropIfExists('speakers');
-        Schema::dropIfExists('admin_users');
+
     }
 };

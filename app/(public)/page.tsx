@@ -1,24 +1,25 @@
 import { EventCard } from '@/components/EventCard'
 import { Calendar } from 'lucide-react'
-import { dummyEvents } from '@/lib/dummy'
-import { getEventsFromDb } from '@/lib/server/events'
+import { getEventsFromApiEvent } from '@/lib/api-event/events'
 import { LoginEntryDialog } from '@/components/auth/LoginEntryDialog'
 import { BrandMark } from '@/components/BrandMark'
 import { AUTH_ROLES } from '@/lib/auth/roles'
 import { isCompletedStatus, isPublishedStatus, normalizeEventStatus } from '@/lib/event-status'
 import { getCurrentAdminSession } from '@/lib/server/rbac'
 import { getEventTimestamp } from '@/utils/dateFormatter'
+import type { Event } from '@/types'
 
 export const dynamic = 'force-dynamic'
 
 export default async function Home() {
-  let sourceEvents = dummyEvents
+  let sourceEvents: Event[] = []
+  let eventsUnavailable = false
   const session = await getCurrentAdminSession(AUTH_ROLES.user)
 
   try {
-    sourceEvents = await getEventsFromDb({ publicOnly: true })
+    sourceEvents = await getEventsFromApiEvent()
   } catch {
-    sourceEvents = dummyEvents
+    eventsUnavailable = true
   }
 
   const events = sourceEvents
@@ -77,7 +78,11 @@ export default async function Home() {
           </section>
         )}
 
-        {events.length === 0 && (
+        {eventsUnavailable ? (
+          <div role="alert" className="border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            Daftar event belum dapat dimuat. Silakan coba kembali beberapa saat lagi.
+          </div>
+        ) : events.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-24 text-center">
             <div className="w-16 h-16 rounded-full bg-[#e8f0ec] flex items-center justify-center mb-4">
               <Calendar className="w-7 h-7 text-[#1B4332]" />
@@ -85,7 +90,7 @@ export default async function Home() {
             <p className="font-bold text-[#1B4332] text-lg">Belum ada event tersedia</p>
             <p className="text-sm text-gray-400 mt-1">Event terbaru MPJ akan tampil di sini.</p>
           </div>
-        )}
+        ) : null}
       </main>
     </div>
   )

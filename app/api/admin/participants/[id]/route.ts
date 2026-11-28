@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { updateAdminParticipantInDb } from '@/lib/server/events'
+import { ApiEventError } from '@/lib/api-event/client'
+import { updateAdminParticipantWithApiEvent } from '@/lib/api-event/events'
 import { recordAdminActivity, requireAdminPermission } from '@/lib/server/rbac'
 
 export const runtime = 'nodejs'
@@ -13,11 +14,10 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   const { id } = await context.params
 
   try {
-    await requireAdminPermission(request, 'participants.update')
-    const data = await updateAdminParticipantInDb(id, await request.json())
-    if (!data) return NextResponse.json({ ok: false, error: 'Peserta tidak ditemukan' }, { status: 404 })
+    const actor = await requireAdminPermission(request, 'participants.update', { regionalScopedApi: true })
+    const data = await updateAdminParticipantWithApiEvent(id, await request.json())
 
-    await recordAdminActivity(request, {
+    await recordAdminActivity(actor, request, {
       action: 'admin_participant.updated',
       entityType: 'participant',
       entityId: data.id,
@@ -27,6 +27,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ ok: true, data })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Gagal mengubah peserta'
-    return NextResponse.json({ ok: false, error: message }, { status: message === 'Unauthorized' ? 401 : message === 'Forbidden' ? 403 : 400 })
+    const status = error instanceof ApiEventError
+      ? error.status
+      : message === 'Unauthorized' ? 401 : message === 'Forbidden' ? 403 : 400
+    return NextResponse.json({ ok: false, error: message }, { status })
   }
 }

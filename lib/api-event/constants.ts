@@ -3,16 +3,11 @@ import type { FinanceTransaction } from '@/components/finance/types'
 
 export const API_EVENT_DEFAULT_POSTER_URL = 'https://picsum.photos/seed/mpj-event/800/450'
 
-export const API_EVENT_DEFAULT_BANK_ACCOUNT = {
-  bank_name: 'BCA',
-  account_number: '1234567890',
-  account_name: 'MPJ Indonesia',
-} as const
-
 export const API_EVENT_STATUS = {
   DRAFT: 'DRAFT',
   PENDING: 'PENDING',
   APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
   LIVE: 'LIVE',
   FINISHED: 'FINISHED',
   COMPLETED: 'COMPLETED',
@@ -83,6 +78,7 @@ export function toLaravelEventStatus(value: unknown): ApiEventStatus | undefined
   if (normalized === 'draft') return API_EVENT_STATUS.DRAFT
   if (normalized === 'pending') return API_EVENT_STATUS.PENDING
   if (normalized === 'published') return API_EVENT_STATUS.APPROVED
+  if (normalized === 'rejected') return API_EVENT_STATUS.REJECTED
   if (normalized === 'ongoing') return API_EVENT_STATUS.LIVE
   if (normalized === 'completed') return API_EVENT_STATUS.FINISHED
 

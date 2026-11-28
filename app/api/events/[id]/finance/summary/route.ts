@@ -1,22 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getEventFinance } from '@/lib/server/finance'
+import { ApiEventError } from '@/lib/api-event/client'
+import { getEventFinanceFromApiEvent } from '@/lib/api-event/events'
 import { requireAdminPermission } from '@/lib/server/rbac'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-type RouteContext = {
-  params: Promise<{ id: string }>
-}
+type RouteContext = { params: Promise<{ id: string }> }
 
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
+    await requireAdminPermission(request, 'finance.read', { regionalScopedApi: true })
     const { id } = await context.params
-    const session = await requireAdminPermission(request, 'events.read')
-    const data = await getEventFinance(session, id)
+    const data = await getEventFinanceFromApiEvent(id)
     return NextResponse.json({ ok: true, data: data.summary })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Gagal memuat summary event'
-    return NextResponse.json({ ok: false, error: message }, { status: message === 'Unauthorized' ? 401 : 400 })
+    const status = error instanceof ApiEventError ? error.status : message === 'Unauthorized' ? 401 : message === 'Forbidden' ? 403 : 500
+    return NextResponse.json({ ok: false, error: message }, { status })
   }
 }

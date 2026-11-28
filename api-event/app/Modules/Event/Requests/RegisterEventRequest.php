@@ -14,8 +14,9 @@ class RegisterEventRequest extends FormRequest
         return [
             'registration_path' => 'required|in:NIAM,UMUM',
             'niam' => 'required_if:registration_path,NIAM|string|max:50',
-            'full_name' => 'required_if:registration_path,UMUM|string|max:255',
-            'whatsapp' => 'required_if:registration_path,UMUM|string|max:20',
+            'full_name' => ['required_if:registration_path,UMUM', 'nullable', 'string', 'max:255'],
+            'email' => ['nullable', 'email:rfc', 'max:255'],
+            'whatsapp' => ['required_if:registration_path,UMUM', 'nullable', 'string', 'max:50'],
             'institution_name' => 'nullable|string|max:255',
             'id_card' => 'nullable|image|max:4096',
         ];

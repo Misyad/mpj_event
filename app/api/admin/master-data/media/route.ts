@@ -24,12 +24,11 @@ export async function POST(request: NextRequest) {
   try {
     const actor = await requireAdminPermission(request, 'master-data.write')
     const data = await createMasterMedia(await request.json(), actor)
-    await recordAdminActivity(request, {
+    await recordAdminActivity(actor, request, {
       action: 'master_media.created',
       entityType: 'master_media',
       entityId: data.id,
       metadata: { name: data.name, region: data.region },
-      permission: 'master-data.write',
     })
     return NextResponse.json({ ok: true, data }, { status: 201 })
   } catch (error) {

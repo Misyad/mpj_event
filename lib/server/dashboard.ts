@@ -1,5 +1,10 @@
 import type { Event, EventScope, Participant } from '@/types'
 import { AUTH_ROLES } from '@/lib/auth/roles'
+import {
+  getAdminEventParticipantsFromApiEvent,
+  getAdminEventsFromApiEvent,
+  getFinanceSummaryFromApiEvent,
+} from '@/lib/api-event/events'
 import { getAdminParticipantsFromDb, getEventsFromDb, getUserCertificatesFromDb, getUserEventHistoryFromDb, type UserEventHistoryItem } from '@/lib/server/events'
 import { getFinanceSummary, listPaymentMonitoring } from '@/lib/server/finance'
 import { getPublicUserProfile, listRegionals, type AdminSession } from '@/lib/server/rbac'
@@ -112,13 +117,13 @@ export async function getAdminPusatDashboard(session: AdminSession) {
 export async function getRegionalDashboard(session: AdminSession) {
   if (session.role !== AUTH_ROLES.regionalAdmin || !session.regionalId) throw new Error('Admin Regional tidak memiliki regional_id')
 
-  const [allEvents, participants, financeSummary, recentPayments] = await Promise.all([
-    getEventsFromDb(),
-    getAdminParticipantsFromDb({ scope: 'regional', regionId: session.regionalId }),
-    getFinanceSummary(session),
-    listPaymentMonitoring(session, {}),
+  const [events, financeSummary] = await Promise.all([
+    getAdminEventsFromApiEvent(),
+    getFinanceSummaryFromApiEvent(),
   ])
-  const events = allEvents.filter((event) => eventScope(event) === 'regional' && event.regionId === session.regionalId)
+  const participantGroups = await Promise.all(events.map((event) => getAdminEventParticipantsFromApiEvent(event.id)))
+  const participants = participantGroups.flat()
+  const recentPayments = participants.filter((participant) => participant.payment)
   const eventSummary = buildEventSummary(events)
   const participantSummary = buildParticipantSummary(participants)
 

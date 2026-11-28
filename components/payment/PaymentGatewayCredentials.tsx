@@ -1,5 +1,6 @@
 'use client'
 
+import { csrfFetch } from '@/lib/auth/csrf-client'
 import { useState } from 'react'
 import { CheckCircle2, KeyRound, Loader2, Save } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -95,7 +96,7 @@ function CredentialForm({
 
     setIsSaving(true)
     try {
-      const response = await fetch(endpoint, {
+      const response = await csrfFetch(endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(form),

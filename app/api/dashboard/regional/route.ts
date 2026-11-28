@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await requireAdminPermission(request, 'analytics.read')
+    const session = await requireAdminPermission(request, 'analytics.read', { regionalScopedApi: true })
     const data = await getRegionalDashboard(session)
     return NextResponse.json({ ok: true, data })
   } catch (error) {
